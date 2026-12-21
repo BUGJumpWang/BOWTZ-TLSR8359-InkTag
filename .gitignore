@@ -1,0 +1,35 @@
+# Percho and local build/test scratch
+.local/
+**/__pycache__/
+*.py[cod]
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+
+# Telink vendor SDK and compiler: keep locally, do not publish from this repository
+/BOWTZ/_ref/
+/BOWTZ/tlsr8359/firmware/components/
+/BOWTZ/tlsr8359/firmware/tc32_windows/
+/BOWTZ/tlsr8359/firmware/tc32_linux/
+/BOWTZ/tlsr8359/firmware/makeit.exe
+/BOWTZ/tlsr8359/firmware/libiconv-2.dll
+/BOWTZ/tlsr8359/firmware/libintl-8.dll
+
+# Generated target build outputs
+/BOWTZ/tlsr8359/firmware/out/
+/BOWTZ/tlsr8359/firmware/BOWTZ_ESL.bin
+*.o
+*.elf
+*.lst
+*.map
+*_build.log
+
+# Firmware binaries are published as GitHub Release assets, not source files
+/BOWTZ/release/*/*.bin
+/BOWTZ/release/*/*.elf
+/BOWTZ/release/*/SHA256SUMS.txt
+
+# Local backups created by the overlay tools
+*.inktag-backup
+*.before-inktag-build-all
