@@ -7,7 +7,7 @@ import struct
 import sys
 import zlib
 
-MAX_IMAGE_BYTES = 224 * 1024  # Includes the appended 4-byte CRC32
+MAX_IMAGE_BYTES = 192 * 1024  # Includes the appended 4-byte CRC32
 MAGIC_OFFSET = 0x08
 SIZE_OFFSET = 0x18
 MAGIC = 0x544C4E4B  # startup header word, little-endian bytes: 4b 4e 4c 54

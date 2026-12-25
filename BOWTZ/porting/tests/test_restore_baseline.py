@@ -8,6 +8,8 @@ module = importlib.util.module_from_spec(spec)
 assert spec and spec.loader
 spec.loader.exec_module(module)
 
+assert "time.c" in module.BASELINE_RESTORE_FILES
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     src = root / "src"

@@ -1,55 +1,30 @@
-# BOWTZ TLSR8359 BLE OTA (v5.2 baseline)
+# BOWTZ / HINK-E042A31-A1 原生 BLE OTA
 
-## Scope
+适用：BOWTZ TLSR8359F512ET32，400×300 黑白红屏。请用 [BOWTZ 独立 OTA 页面](../ota_uploader/index.html)，不是原版 InkTag WebUI 的「开始 OTA」。实际使用需通过 GitHub Pages 等 HTTPS 地址打开；部署、首次试刷和故障恢复步骤见[升级页说明](../ota_uploader/README.md)。
 
-This is the Telink TLSR8359 native **Legacy BLE OTA** server integrated into the stable v5.2 BOWTZ/InkTag build. It is not Nordic nRF52 Secure DFU and it is not the InkTag signed Recovery protocol.
+## 镜像和版本
 
-A device without the compatible Telink Legacy OTA service cannot gain OTA merely by opening the browser page; it needs a one-time wired SWire migration. A device already running the compatible OTA-enabled BOWTZ firmware can upload later compatible BIN files directly over BLE using the supplied uploader, without SWire wiring.
+- 已实测时钟的 v5.3.6 正式版具有原生 Telink OTA 服务，可作为 v5.3.7 的升级起点。找不到兼容服务的旧版要先用 SWS 安装兼容固件。
+- 有线和无线使用同一个正式完整 BIN（启动头声明的应用字节加 4 字节大端 CRC32）；不是整颗 Flash 的转储，不需要单独编译升级镜像或打包 ZIP。旧版 WebUI ZIP 只是历史实验产物，不要使用。
+- v5.3.7 在提交前复核备用区实际镜像，重启后报告运行镜像的长度与 CRC32。页面仅在读回同一设备的匹配镜像后报告确认；旧版本若不提供此报告，页面只能显示读回版本，不能宣称镜像已确认。
+- 页面核对 BOWTZ 设备身份，并要求用可信发布的 SHA-256 值与本地 BIN 比对。CRC32 和 SHA-256 本身都不是发布者签名。不要将其它板型的 BIN 及其校验值填入本页；固件不提供签名验收。
 
-## Flash map configured by this port
+## 原生写入流程
 
-| Region | Address | Purpose |
-|---|---:|---|
-| Boot bank A | `0x00000` | Current image at initial migration |
-| Boot bank B | `0x40000` | Alternate image |
-| Settings sector | `0x78000` | Existing user settings at `0x78100` |
-| OTA image cap | 224 KiB total BIN size (including appended CRC32) | `0x38000` bytes, ending at `0x77FFF` |
+可以在普通模式连接并写入，不需要先手动进入 Recovery。若设备已进入 `_OTA` 模式，也可选中该设备继续。写入期间不要关闭页面、抢占 BLE 或断电。
 
-The 224 KiB cap is intentionally below Telink's SDK maximum for a `0x40000` dual-boot spacing so that the BOWTZ settings sector remains outside the OTA erase/write region. Do not increase this value without re-auditing the complete Flash map, including peer/configuration data.
+1. 服务 `00010203-0405-0607-0809-0a0b0c0d1912`，读/写特征 `00010203-0405-0607-0809-0a0b0c0d2b12`。页面先用 InkTag App V2 读取板型、设备地址和空闲状态。
+2. `START` 后按次序写入每帧 16 字节的原始 BIN 数据。末帧不足时用 `0xFF` 填充。每帧带小端索引和 CRC16。ATT 读回用于节流，不是持久化确认。
+3. `END` 包含末帧索引和反码，只发送一次。固件查验顺序、长度和备用区 CRC32，SDK 负责标记启动区并复位。到 100% 只代表已提交发送；遇到 END 结果未知，只重连核对，不重发。
 
-The configured boot spacing is `0x40000`. The SDK API is configured early, before BLE/system initialization; the BLE stack computes the inactive write bank. Its native OTA engine handles packet sequencing, 16-bit packet CRC, image CRC, boot-bank selection, and reboot. The previous custom updater that copied a new image over address `0x00000` with interrupts disabled is removed from the active build.
+## 双区与保留地址
 
-## BLE service
+| 用途 | 地址 |
+| --- | --- |
+| 启动区 A | `0x00000` |
+| 启动区 B | `0x40000` |
+| 单 BIN 上限（含 CRC32） | 192 KiB (`0x30000`) |
+| WZBZ 实验路径数据 | `0x70000–0x77FFF` |
+| 设置扇区 | `0x78000`（设置 `0x78100`、设备身份 `0x78120`、电压检查点 `0x78140`、Recovery marker `0x78150`） |
 
-- Service UUID: `00010203-0405-0607-0809-0a0b0c0d1912`
-- OTA characteristic UUID: `00010203-0405-0607-0809-0a0b0c0d2b12`
-- Characteristic supports read, notify, and write without response; CCC is present.
-- The characteristic calls Telink SDK `otaWrite` / `otaRead` directly.
-
-## Client
-
-Open `ota_uploader/index.html` using Android Chrome or desktop Chrome/Edge from HTTPS (or localhost). Select the Telink BIN built by this repository, connect to the tag, then start OTA. The page validates the Telink startup header, 224 KiB limit and appended CRC32 before sending.
-
-The uploader uses Telink Legacy OTA framing: `CMD_OTA_START` (`01 FF`), 20-byte data PDUs (2-byte zero-based index, 16-byte data padded with `FF`, CRC16-IBM/Modbus little-endian), and `CMD_OTA_END` (`02 FF` plus maximum index and its one's complement). The uploader listens for a `CMD_OTA_RESULT` notification if the local stack emits one, and also detects a reboot disconnect. Some older Telink Legacy SDK builds report the result only to the server-side callback, so a disconnect alone is not treated as proof of success; reconnect and verify normal advertising/status/display.
-
-The official InkTag App's firmware updater is not assumed to support this BOWTZ board ID. Use the BOWTZ uploader supplied here.
-
-## Build-time gate
-
-`BUILD_WINDOWS.bat` calls `tools/check_telink_ota_bin.py` after the compiler produces `tlsr8359/firmware/BOWTZ_ESL.bin`. It checks:
-
-1. Telink startup magic `0x544C4E4B` at offset `0x08`;
-2. `_bin_size_` at offset `0x18` is nonzero and within the OTA cap;
-3. BIN total length, including its final 4-byte CRC32, does not exceed 224 KiB;
-4. appended big-endian CRC32 (matching this repository’s `tl_firmware_tools.py`) matches the BIN payload.
-
-If validation fails, build returns an error and must not be flashed.
-
-## Safety and limitations
-
-- **No Secure Boot signature/authentication is implemented.** Legacy OTA CRC protects against transmission/storage corruption, not a malicious firmware image. Only use firmware from a trusted build source and only enable this service on devices you control.
-- OTA cannot be performed while the tag is running firmware without the compatible native OTA service. Only the initial migration to an OTA-enabled build requires wired SWire flashing; an already migrated tag can receive this update wirelessly.
-- If OTA fails, Telink's native dual-bank process is expected to retain the last valid boot bank. This behavior still needs real hardware interruption testing before describing the migration image as production-safe.
-- Do not use legacy nRF52832 instructions from earlier versions of this repository for the TLSR8359 board.
-- v5.3.5 full and experimental partial binaries were built and validated with the maintainer's local TC32 environment. The TC32 toolchain, Telink SDK and prebuilt `liblt_8258.a` are excluded from the public repository because the local SDK carries commercial/confidential license headers; a clean clone needs an authorized compatible SDK/compiler as documented in `../README.md`.
-- The v5.3.5 binaries pass startup-header, size-limit and CRC32 checks, but OTA power-loss recovery and the latest firmware have not been re-tested on physical hardware. For a tag already running the compatible OTA service, upload the resulting full-refresh BIN over BLE. Partial refresh remains experimental and is not related to the BLE OTA path.
+Telink SDK 根据启动区选另一个区写入。默认固件关闭旧 WZBZ APPLY 路径；不要使用旧的回拷写入方式。主机测试检查同一份完整 BIN 在两种备用区位置的分包、验收和拒绝受损镜像；真实浏览器、射频重连和掉电时序需要实机验证。

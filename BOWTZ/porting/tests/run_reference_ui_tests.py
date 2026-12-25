@@ -12,7 +12,9 @@ if not GCC:raise SystemExit('Host gcc required')
 env=os.environ.copy();env['PATH']=str(Path(GCC).parent)+os.pathsep+env['PATH']
 def run(cmd,**kwargs):
     return subprocess.run([str(x) for x in cmd],env=env,check=True,**kwargs)
-base=[GCC,'-std=c99','-O2','-Wall','-Wextra','-Werror']
+fw_version=re.findall(r'^#define (FW_VERSION_(?:MAJOR|MINOR|PATCH)) (\d+)$',(SRC/'main.h').read_text(encoding='utf-8'),re.M)
+assert len(fw_version)==3
+base=[GCC,'-std=c99','-O2','-Wall','-Wextra','-Werror']+[f'-D{k}={v}' for k,v in fw_version]
 exe=OUT/'reference_ui.exe'
 run(base+['-I'+str(PORT/'tests/stubs'),'-I'+str(PORT),PORT/'reference_ui.c',PORT/'reference_calendar.c',PORT/'tests/test_reference_ui.c','-o',exe])
 run([exe,OUT/'reference'])
@@ -22,6 +24,10 @@ with tempfile.TemporaryDirectory(prefix='bowtz-ui-') as temp:
     stage=Path(temp)
     for name in ['epd.c','epd_uc8176.c','epd.h','epd_calendar.c','epd_calendar.h']:
         shutil.copy2(SRC/name,stage/name)
+    (stage/'flash.h').write_text('\n'.join(['#include <stdint.h>','uint8_t bowtz_voltage_checkpoint_load(uint32_t*,uint16_t*);','uint8_t bowtz_voltage_checkpoint_store(uint32_t,uint16_t);'])+'\n')
+    app=(SRC/'app.c').read_text(encoding='utf-8')
+    start=app.index('void main_loop(void)');end=app.index('\n}',start)+2
+    (stage/'app_scheduler_impl.h').write_text(app[start:end]+'\n',encoding='utf-8')
     (stage/'tl_common.h').write_text('#include <string.h>\n#define RAM\n')
     (stage/'main.h').write_text('#define EPD_CS 1u\n#define EPD_RESET 2u\n#define EPD_BUSY 3u\n#define CLOCK_16M_SYS_TIMER_CLK_1MS 1u\n')
     (stage/'drivers.h').write_text('void WaitMs(unsigned);\nunsigned clock_time(void);\nint gpio_read(unsigned);\nvoid gpio_write(unsigned,unsigned);\n')
@@ -32,35 +38,29 @@ with tempfile.TemporaryDirectory(prefix='bowtz-ui-') as temp:
         run(base+['-DBOWTZ_CLOCK_PARTIAL_REFRESH='+str(partial),'-I'+str(stage),'-I'+str(PORT),stage/'epd.c',stage/'epd_uc8176.c',stage/'epd_calendar.c',PORT/'reference_ui.c',PORT/'reference_calendar.c',PORT/'tests/test_reference_clock_refresh.c','-o',clock_exe])
         run([clock_exe])
     adapter=(SRC/'inktag_telink_ble.c').read_text(encoding='utf-8')
+    ble=(SRC/'ble.c').read_text(encoding='utf-8')
     functions=[]
-    for name in ['void inktag_telink_ble_connect(void)','uint8_t inktag_telink_auto_refresh_held(void)','void inktag_telink_ble_disconnect(void)']:
-        start=adapter.index(name);end=adapter.index('\n}',start)+2;functions.append(adapter[start:end])
-    policy=stage/'ble_policy.c'
-    policy.write_text('''#include <stdint.h>
-#include <assert.h>
-#include <stdio.h>
-#include "inktag_protocol_v2.h"
-static uint8_t m_display_mode,m_display_auto_refresh_hold,m_connect_mode_guard_armed;
-static uint32_t m_connect_mode_guard_deadline;
-#define CLOCK_SYS_CLOCK_1S 16000000u
-#define INKTAG_CONNECT_MODE_GUARD_US (10u*CLOCK_SYS_CLOCK_1S)
-static uint8_t first_draw_pending,force_refresh_flag,m_led_test_active,m_indicator_active,m_indicator_is_on,m_indicator_pulses_remaining,m_disconnect_pending,my_EPD_BLE_CCC[2],m_display_completion;
-static uint32_t clock_time(void) {return 100u;}
-static void bowtz_rgb_led_all_off(void) {}
-static void inktag_display_completion_reset(void *p) {(void)p;}
-'''+ '\n'.join(functions)+'''
-int main(void) {
- uint8_t modes[]={INKTAG_DISPLAY_MODE_CLOCK,INKTAG_DISPLAY_MODE_CALENDAR,INKTAG_DISPLAY_MODE_CLEAR,INKTAG_DISPLAY_MODE_DIRECT_IMAGE};unsigned i;
- for(i=0;i<4;++i) {
-  m_display_mode=modes[i];first_draw_pending=1;force_refresh_flag=1;
-  inktag_telink_ble_connect();assert(inktag_telink_auto_refresh_held());assert(!first_draw_pending && !force_refresh_flag);
-  inktag_telink_ble_disconnect();assert(m_display_mode==modes[i]);assert(inktag_telink_auto_refresh_held()==(i>=2));assert(!force_refresh_flag);
- }
- puts("Actual BLE callbacks: clock/calendar resume; clear/image/info hold; no forced redraw: PASS");return 0;
-}
-''',encoding='utf-8')
+    for source, names in [(adapter, ['static uint8_t inktag_send_packet(',
+                                     'uint8_t inktag_telink_hello_pending(void)',
+                                     'static void inktag_process_hello(void)',
+                                     'int inktag_telink_ble_write(',
+                                     'void inktag_telink_ble_connect(void)',
+                                     'uint8_t inktag_telink_auto_refresh_held(void)',
+                                     'void inktag_telink_ble_disconnect(void)',
+                                     'static uint8_t inktag_native_page_request_is_guarded(',
+                                     'static void inktag_process_pending_packet(void)',
+                                     'void inktag_telink_ble_process(void)']),
+                          (ble, ['void ble_note_handshake_complete(void)', 'void blt_pm_proc(void)'])]:
+        for name in names:
+            start=source.index(name);end=source.index('\n}',start)+2
+            functions.append(source[start:end])
+    constants=re.findall(r'^#define INKTAG_(?:HELLO_\w+|CONNECT_MODE_GUARD_US|NATIVE_PAGE_INTENT_TICKS|TELINK_MAX_PACKET|TELINK_HEADER_SIZE) .+$',adapter,re.M)
+    (stage/'ble_policy_impl.h').write_text('\n'.join(constants+functions)+'\n',encoding='utf-8')
+    common=PORT/'upstream/ink-tag-nrf52811/firmware/common'
     ble_exe=OUT/'ble_policy.exe'
-    run(base+['-I'+str(SRC),policy,'-o',ble_exe]);run([ble_exe])
+    run(base+['-I'+str(stage),'-I'+str(common/'protocol'),'-I'+str(common/'epd'),
+              PORT/'tests/test_inktag_first_hello.c',common/'protocol/inktag_protocol_core.c','-o',ble_exe])
+    run([ble_exe])
 if '--calendar-oracle' in sys.argv:
     sys.path.insert(0,str(ROOT/'.local/build-deps'))
     from lunar_python import Solar

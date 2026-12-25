@@ -14,3 +14,8 @@ void blt_pm_proc(void);
 
 int RxTxWrite(void *p);
 void ble_set_connection_speed(uint16_t speed);
+void ble_note_handshake_complete(void);
+
+#define INKTAG_DEVICE_NAME_MAX_BYTES 18u
+extern uint8_t inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES];
+extern uint8_t inktag_device_name_length;

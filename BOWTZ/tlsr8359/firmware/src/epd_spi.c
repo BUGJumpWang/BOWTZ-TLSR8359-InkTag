@@ -10,8 +10,8 @@ _attribute_ram_code_ void EPD_init(void)
 {
     /* RES# 先置高（退出复位），再配置为输出 */
     gpio_set_func(EPD_RESET, AS_GPIO);
-    gpio_set_output_en(EPD_RESET, 1);
     gpio_write(EPD_RESET, 1);
+    gpio_set_output_en(EPD_RESET, 1);
     gpio_setup_up_down_resistor(EPD_RESET, PM_PIN_PULLUP_1M);
 
     gpio_set_func(EPD_DC, AS_GPIO);
@@ -25,8 +25,8 @@ _attribute_ram_code_ void EPD_init(void)
     gpio_setup_up_down_resistor(EPD_BUSY, PM_PIN_PULLUP_1M);
 
     gpio_set_func(EPD_CS, AS_GPIO);
-    gpio_set_output_en(EPD_CS, 1);
     gpio_write(EPD_CS, 1);
+    gpio_set_output_en(EPD_CS, 1);
     gpio_setup_up_down_resistor(EPD_CS, PM_PIN_PULLUP_1M);
 
     gpio_set_func(EPD_CLK, AS_GPIO);
@@ -90,6 +90,7 @@ _attribute_ram_code_ uint8_t EPD_SPI_read(void)
 
 _attribute_ram_code_ void EPD_WriteCmd(unsigned char cmd)
 {
+    if (!gpio_is_output_en(EPD_CS)) EPD_init();
     gpio_write(EPD_CS, 0);
     EPD_ENABLE_WRITE_CMD();
     EPD_SPI_Write(cmd);

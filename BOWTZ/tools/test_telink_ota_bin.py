@@ -45,14 +45,14 @@ with tempfile.TemporaryDirectory() as td:
     except ValueError as exc:
         assert "startup magic" in str(exc)
 
-    path.write_bytes(make_image(declared=224 * 1024 + 1))
+    path.write_bytes(make_image(declared=192 * 1024 + 1))
     try:
         module.validate(path)
         raise AssertionError("oversized image header was accepted")
     except ValueError as exc:
         assert "exceeds OTA limit" in str(exc)
 
-    oversized = make_image(payload_size=224 * 1024)
+    oversized = make_image(payload_size=192 * 1024)
     path.write_bytes(oversized)
     try:
         module.validate(path)

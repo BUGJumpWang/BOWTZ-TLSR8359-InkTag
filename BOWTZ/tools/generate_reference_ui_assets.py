@@ -14,6 +14,28 @@ from lunar_python.util import HolidayUtil
 EPOCH=dt.date(1970,1,1)
 TERMS='小寒 大寒 立春 雨水 惊蛰 春分 清明 谷雨 立夏 小满 芒种 夏至 小暑 大暑 立秋 处暑 白露 秋分 寒露 霜降 立冬 小雪 大雪 冬至'.split()
 def ordinal(s):return (dt.date(s.getYear(),s.getMonth(),s.getDay())-EPOCH).days
+
+def raster_glyph(font,ch,size,width):
+ if ch=='-':
+  cell=Image.new('L',(width,size),0)
+  ImageDraw.Draw(cell).rectangle((0,size//2,width-1,size//2),fill=255)
+  return cell.point(lambda value:255 if value>=96 else 0).convert('1')
+ if ch=='-':
+  cell=Image.new('L',(width,size),0)
+  ImageDraw.Draw(cell).rectangle((0,size//2,width-1,size//2),fill=255)
+  return cell.point(lambda value:255 if value>=96 else 0).convert('1')
+ if ord(ch)<128 or ch=='°':
+  canvas=Image.new('L',(size*2,size),0)
+  ImageDraw.Draw(canvas).text((0,0),ch,font=font,fill=255,anchor='lt')
+  bounds=canvas.getbbox();cell=Image.new('L',(width,size),0)
+  if bounds:
+   glyph=canvas.crop((bounds[0],0,bounds[2],size))
+   if glyph.width>width:glyph=glyph.resize((width,size),Image.Resampling.LANCZOS)
+   cell.paste(glyph,((width-glyph.width)//2,0))
+  return cell.point(lambda value:255 if value>=96 else 0).convert('1')
+ im=Image.new('1',(width,size));ImageDraw.Draw(im).text((0,0),ch,font=font,fill=1,anchor='lt')
+ return im
+
 def generate(font_path):
  out=ROOT/'BOWTZ/porting'
  sources=''.join(p.read_text(encoding='utf-8') for p in out.glob('reference_*.c'))
@@ -25,7 +47,7 @@ def generate(font_path):
   bitmap=[];glyphs=[]
   for ch in chars:
    w=size//2 if ord(ch)<128 or ch=='°' else size
-   im=Image.new('1',(w,size));ImageDraw.Draw(im).text((0,0),ch,font=font,fill=1,anchor='lt')
+   im=raster_glyph(font,ch,size,w)
    glyphs.append((ord(ch),len(bitmap),w))
    for y in range(size):
     for bx in range((w+7)//8):

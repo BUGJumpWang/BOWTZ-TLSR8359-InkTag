@@ -6,7 +6,9 @@
 #include "time.h"
 #include "main.h"
 
-RAM uint16_t time_trime = 5000;// The higher the number the slower the time runs!, -32,768 to 32,767 
+/* clock_time() is already measured in 16 MHz ticks. The old +5000 made
+ * every nominal second 312.5 ppm long (~27 seconds slow per day). */
+RAM uint16_t time_trime = 0; 
 RAM uint32_t one_second_trimmed = CLOCK_16M_SYS_TIMER_CLK_1S;
 RAM uint32_t current_unix_time;
 RAM uint32_t last_clock_increase;
@@ -17,14 +19,18 @@ _attribute_ram_code_ void init_time(void)
 {
     one_second_trimmed += time_trime;
     current_unix_time = 0;
+    last_clock_increase = clock_time();
 }
 
 _attribute_ram_code_ void handler_time(void)
 {
-    if (clock_time() - last_clock_increase >= one_second_trimmed)
+    uint32_t now = clock_time();
+    uint32_t elapsed = now - last_clock_increase;
+    if (elapsed >= one_second_trimmed)
     {
-        last_clock_increase += one_second_trimmed;
-        current_unix_time++;
+        uint32_t seconds = elapsed / one_second_trimmed;
+        last_clock_increase += seconds * one_second_trimmed;
+        current_unix_time += seconds;
     }
 }
 
@@ -46,6 +52,7 @@ _attribute_ram_code_ uint8_t time_reached_period(timer_channel ch, uint32_t seco
 _attribute_ram_code_ void set_time(uint32_t time_now)
 {
     current_unix_time = time_now;
+    last_clock_increase = clock_time();
 }
 
 _attribute_ram_code_ uint32_t get_time(void)

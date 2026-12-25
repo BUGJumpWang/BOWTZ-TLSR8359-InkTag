@@ -16,6 +16,10 @@
 
 RAM uint8_t ble_connected = 0;
 RAM uint8_t ota_started = 0;
+static RAM uint32_t ble_connection_started;
+static RAM uint32_t ble_hello_queued_at;
+static RAM uint8_t ble_connection_warming_up;
+static RAM uint8_t ble_connection_params_pending;
 extern uint8_t my_tempVal[2];
 extern uint8_t my_batVal[1];
 
@@ -37,13 +41,10 @@ RAM my_fifo_t blt_txfifo = {
 	blt_txfifo_b,
 };
 
-RAM uint8_t inktag_device_name_plain[14] = "IKT_TL_000000";
-RAM uint8_t ble_name[] = {14, 0x09, 'I','K','T','_','T','L','_','0','0','0','0','0','0'};
-RAM uint8_t advertising_data[] = {
-    2, 0x01, 0x06,
-    14, 0x09, 'I','K','T','_','T','L','_','0','0','0','0','0','0',
-    5, 0xFF, 0xF7, 0x04, 0x02, 0x03
-};
+RAM uint8_t inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES] = "IKT_TL_000000";
+RAM uint8_t inktag_device_name_length=13u;
+RAM uint8_t ble_name[20];
+RAM uint8_t advertising_data[28];
 RAM uint8_t inktag_scan_rsp[] = {
     17, 0x07,
     0xec,0x5a,0x67,0x1c,0xc1,0xb6,0x46,0xfb,0x8d,0x91,0x28,0xd8,0x01,0x00,0x75,0x62
@@ -59,6 +60,8 @@ _attribute_ram_code_ void app_switch_to_indirect_adv(uint8_t e, uint8_t *p, int 
 _attribute_ram_code_ void ble_disconnect_callback(uint8_t e, uint8_t *p, int n)
 {
 	ble_connected = 0;
+	ble_connection_warming_up = 0;
+	ble_connection_params_pending = 0u;
 	inktag_telink_ble_disconnect();
 	/* Do not clear ota_started here: the SDK may still be in its OTA timeout /
 	 * failure-recovery path. Keeping the app loop quiescent avoids starting an
@@ -77,8 +80,19 @@ _attribute_ram_code_ void ble_connect_callback(uint8_t e, uint8_t *p, int n)
 	inktag_telink_ble_connect();
 	/* ota_started is cleared only by an OTA failure callback or a reboot.
 	 * A reconnect during an in-progress OTA must not resume display/Flash work. */
-	ble_set_connection_speed(12);
-	printf("BLE connected\r\n");
+	ble_connection_started = clock_time();
+	ble_connection_warming_up = 1u;
+	ble_connection_params_pending = 1u;
+	bls_pm_setSuspendMask(SUSPEND_DISABLE);
+}
+
+_attribute_ram_code_ void ble_note_handshake_complete(void)
+{
+    if (ble_connected && ble_connection_params_pending == 1u) {
+        /* This hook runs only after Telink queues the first HELLO reply. */
+        ble_hello_queued_at = clock_time();
+        ble_connection_params_pending = 2u;
+    }
 }
 
 _attribute_ram_code_ void ble_set_connection_speed(uint16_t speed)
@@ -94,6 +108,23 @@ _attribute_ram_code_ int RxTxWrite(void *p)
 
 _attribute_ram_code_ void blt_pm_proc(void)
 {
+	if (ble_connection_warming_up) {
+		if (!clock_time_exceed(ble_connection_started, 2000u*CLOCK_16M_SYS_TIMER_CLK_1MS)) {
+			bls_pm_setSuspendMask(SUSPEND_DISABLE);
+			return;
+		}
+		ble_connection_warming_up = 0u;
+	}
+	if (inktag_telink_hello_pending()) {
+		bls_pm_setSuspendMask(SUSPEND_DISABLE);
+		return;
+	}
+	if (ble_connection_params_pending == 2u &&
+	    clock_time_exceed(ble_hello_queued_at, 1000u*CLOCK_16M_SYS_TIMER_CLK_1MS)) {
+		ble_connection_params_pending = 0u;
+		if (bls_ll_getConnectionInterval() > BOWTZ_CONN_MAX || bls_ll_getConnectionLatency())
+			bls_l2cap_requestConnParamUpdate(BOWTZ_CONN_MIN, BOWTZ_CONN_MAX, 0, BOWTZ_CONN_TIMEOUT);
+	}
 	bls_pm_setSuspendMask(SUSPEND_ADV | DEEPSLEEP_RETENTION_ADV | SUSPEND_CONN | DEEPSLEEP_RETENTION_CONN);
 }
 
@@ -115,15 +146,28 @@ void init_ble(void)
     }
 
 	// InkTag TLSR discovery name: IKT_TL_ plus the last three MAC bytes.
-    const char *hex_ascii = "0123456789ABCDEF";
-    inktag_device_name_plain[7] = hex_ascii[mac_public[2] >> 4];
-    inktag_device_name_plain[8] = hex_ascii[mac_public[2] & 0x0f];
-    inktag_device_name_plain[9] = hex_ascii[mac_public[1] >> 4];
-    inktag_device_name_plain[10] = hex_ascii[mac_public[1] & 0x0f];
-    inktag_device_name_plain[11] = hex_ascii[mac_public[0] >> 4];
-    inktag_device_name_plain[12] = hex_ascii[mac_public[0] & 0x0f];
-    memcpy(&ble_name[2], inktag_device_name_plain, 13u);
-    memcpy(&advertising_data[5], inktag_device_name_plain, 13u);
+    const char *hex_ascii="0123456789ABCDEF";
+    static const uint8_t manufacturer[]={5u,0xffu,0xf7u,0x04u,0x02u,0x03u};
+    inktag_device_name_plain[7]=hex_ascii[mac_public[2]>>4];
+    inktag_device_name_plain[8]=hex_ascii[mac_public[2]&0x0fu];
+    inktag_device_name_plain[9]=hex_ascii[mac_public[1]>>4];
+    inktag_device_name_plain[10]=hex_ascii[mac_public[1]&0x0fu];
+    inktag_device_name_plain[11]=hex_ascii[mac_public[0]>>4];
+    inktag_device_name_plain[12]=hex_ascii[mac_public[0]&0x0fu];
+    inktag_device_name_length=13u;
+    memset(inktag_device_name_plain+13u,0,INKTAG_DEVICE_NAME_MAX_BYTES-13u);
+    if (bowtz_ota_recovery_active()) {
+        memcpy(inktag_device_name_plain+13u,"_OTA",4u);
+        inktag_device_name_length=17u;
+    }
+    memset(ble_name,0,sizeof(ble_name));
+    ble_name[0]=(uint8_t)(inktag_device_name_length+1u);ble_name[1]=0x09u;
+    memcpy(ble_name+2u,inktag_device_name_plain,inktag_device_name_length);
+    memset(advertising_data,0,sizeof(advertising_data));
+    advertising_data[0]=2u;advertising_data[1]=0x01u;advertising_data[2]=0x06u;
+    advertising_data[3]=(uint8_t)(inktag_device_name_length+1u);advertising_data[4]=0x09u;
+    memcpy(advertising_data+5u,inktag_device_name_plain,inktag_device_name_length);
+    memcpy(advertising_data+5u+inktag_device_name_length,manufacturer,sizeof(manufacturer));
 
     ////// Controller Initialization  //////////
 	blc_ll_initBasicMCU();					   // must
@@ -143,7 +187,8 @@ void init_ble(void)
 	blc_smp_setSecurityLevel(No_Security);
 
 	///////////////////// USER application initialization ///////////////////
-	bls_ll_setAdvData((uint8_t *)advertising_data, sizeof(advertising_data));
+	bls_ll_setAdvData((uint8_t *)advertising_data,
+                      (uint8_t)(11u+inktag_device_name_length));
 	bls_ll_setScanRspData((uint8_t *)inktag_scan_rsp, sizeof(inktag_scan_rsp));
 	bls_ll_setAdvParam(ADVERTISING_INTERVAL, ADVERTISING_INTERVAL + 50, ADV_TYPE_CONNECTABLE_UNDIRECTED, OWN_ADDRESS_PUBLIC, 0, NULL, BLT_ENABLE_ADV_ALL, ADV_FP_NONE);
 	bls_ll_setAdvEnable(1);

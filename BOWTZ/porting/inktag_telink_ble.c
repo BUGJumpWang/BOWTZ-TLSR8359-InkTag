@@ -12,6 +12,7 @@
 
 #include "app_config.h"
 #include "main.h"
+#include "ota.h"
 #include "ble.h"
 #include "battery.h"
 #include "cmd_parser.h"
@@ -27,6 +28,7 @@ void EPD_420_refresh_start(void);
 #include "inktag_packbits.h"
 #include "inktag_display_completion.h"
 #include "inktag_bowtz_plane.h"
+#include "inktag_ota_ui.h"
 #include "inktag_telink_ble.h"
 #include "bowtz_rgb_led.h"
 #include "bowtz_led_pins.h" /* BOWTZ_RGB_* channel masks used by the indicator backend */
@@ -41,7 +43,9 @@ void EPD_420_refresh_start(void);
 #define INKTAG_TELINK_TRANSFER_BYTES (EPD_PLANE_SIZE * 2u)
 #define INKTAG_TELINK_BOARD_NAME "BOWTZ"
 #define INKTAG_TELINK_BOARD_NAME_LEN 5u
-#define INKTAG_TELINK_FW_VERSION 0x050305u
+#define INKTAG_TELINK_FW_VERSION (((uint32_t)FW_VERSION_MAJOR << 16) | ((uint32_t)FW_VERSION_MINOR << 8) | FW_VERSION_PATCH)
+#define INKTAG_HELLO_TTL_TICKS (3000u * CLOCK_16M_SYS_TIMER_CLK_1MS)
+#define INKTAG_HELLO_RETRY_TICKS (20u * CLOCK_16M_SYS_TIMER_CLK_1MS)
 
 typedef struct {
     uint8_t active;
@@ -57,6 +61,9 @@ static uint8_t m_rx_packet[INKTAG_TELINK_MAX_PACKET];
 static uint8_t m_tx_packet[INKTAG_TELINK_MAX_REPLY];
 static uint16_t m_rx_length;
 static volatile uint8_t m_rx_pending;
+static volatile uint8_t m_hello_transaction;
+static uint32_t m_hello_received_at;
+static uint32_t m_hello_try_at;
 static volatile uint8_t m_disconnect_pending;
 static uint8_t m_commit_pending;
 static uint8_t m_commit_opcode;
@@ -64,6 +71,7 @@ static uint8_t m_commit_transaction;
 static inktag_telink_transfer_t m_transfer;
 /* Keep UI policy across Telink DEEPSLEEP_MODE_RET_SRAM_LOW32K wakeups. */
 static RAM uint8_t m_display_mode = INKTAG_DISPLAY_MODE_CLOCK;
+static RAM uint8_t m_recovery_mode_active=0u;
 static inktag_display_completion_t m_display_completion;
 static RAM int16_t m_timezone_minutes = 0;
 static RAM uint8_t m_week_start = 1u;
@@ -76,7 +84,10 @@ static uint32_t m_led_test_deadline;
 static RAM volatile uint8_t m_display_auto_refresh_hold = 0u;
 static RAM volatile uint8_t m_connect_mode_guard_armed = 0u;
 static RAM volatile uint32_t m_connect_mode_guard_deadline = 0u;
+static RAM volatile uint8_t m_native_page_select_armed = 0u;
+static RAM volatile uint32_t m_native_page_select_deadline = 0u;
 #define INKTAG_CONNECT_MODE_GUARD_US (10u * CLOCK_SYS_CLOCK_1S)
+#define INKTAG_NATIVE_PAGE_INTENT_TICKS (2u * CLOCK_16M_SYS_TIMER_CLK_1S)
 /* The board has a common-anode RGB package, but its individual R/G/B
  * channel-to-pin assignment is not qualified. The status indicator therefore
  * uses all three channels together (white) and never claims semantic colors.
@@ -111,13 +122,13 @@ static const uint8_t m_screen_profile[INKTAG_SCREEN_PROFILE_V2_WIRE_SIZE] = {
     0x90u, 0x01u, 0x2Cu, 0x01u
 };
 
-static void inktag_send_packet(const uint8_t *packet, uint16_t length)
+static uint8_t inktag_send_packet(const uint8_t *packet, uint16_t length)
 {
     if (packet == 0 || length == 0u || length > INKTAG_TELINK_MAX_PACKET)
-        return;
+        return 0u;
     if ((my_EPD_BLE_CCC[0] & 0x01u) == 0u)
-        return;
-    (void)bls_att_pushNotifyData(EPD_BLE_CMD_OUT_DP_H, (uint8_t *)packet, length);
+        return 0u;
+    return (uint8_t)(bls_att_pushNotifyData(EPD_BLE_CMD_OUT_DP_H, (uint8_t *)packet, length) == BLE_SUCCESS);
 }
 
 static void inktag_indicator_signal(inktag_status_v2_t status)
@@ -228,12 +239,37 @@ static void inktag_transfer_abort_internal(void)
     memset(&m_transfer, 0, sizeof(m_transfer));
 }
 
-static void inktag_send_hello(uint8_t opcode, uint8_t transaction_id)
+uint8_t inktag_telink_hello_pending(void)
 {
-    uint8_t payload[6] = {1u, INKTAG_PROTOCOL_V2_VERSION, 0u, 0u, 0u, 0u};
-    inktag_write_u16_le(&payload[2], INKTAG_TELINK_MAX_PACKET);
-    inktag_write_u16_le(&payload[4], INKTAG_TELINK_MAX_PACKET - 7u);
-    inktag_reply(opcode, transaction_id, INKTAG_STATUS_OK, payload, sizeof(payload));
+    return (uint8_t)(m_hello_transaction != 0u);
+}
+
+static void inktag_process_hello(void)
+{
+    uint32_t now;
+    uint8_t transaction = m_hello_transaction;
+    uint8_t reply[9] = {INKTAG_CMD_HELLO, transaction, INKTAG_STATUS_OK,
+                        1u, INKTAG_PROTOCOL_V2_VERSION, 0u, 0u, 0u, 0u};
+    if (!transaction) return;
+    now = clock_time();
+    if (now - m_hello_received_at >= INKTAG_HELLO_TTL_TICKS) {
+        m_hello_transaction = 0u;
+        return;
+    }
+    if ((my_EPD_BLE_CCC[0] & 1u) == 0u || (int32_t)(now - m_hello_try_at) < 0)
+        return;
+
+    inktag_write_u16_le(&reply[5], INKTAG_TELINK_MAX_PACKET);
+    inktag_write_u16_le(&reply[7], INKTAG_TELINK_MAX_PACKET - 7u);
+    if (inktag_send_packet(reply, sizeof(reply))) {
+        m_hello_transaction = 0u;
+        ble_note_handshake_complete();
+        inktag_indicator_signal(INKTAG_STATUS_OK);
+    } else {
+        /* The Telink TX FIFO may still hold CCC/MTU traffic. Retry without
+         * waiting inside the ATT callback or requiring a new client write. */
+        m_hello_try_at = now + INKTAG_HELLO_RETRY_TICKS;
+    }
 }
 
 static uint32_t inktag_capabilities(void)
@@ -248,13 +284,15 @@ static uint32_t inktag_capabilities(void)
            INKTAG_CAPABILITY_TRANSFER_PACKBITS_RLE |
            INKTAG_CAPABILITY_TEST |
            INKTAG_CAPABILITY_TELEMETRY |
-           INKTAG_CAPABILITY_INDICATOR;
+           INKTAG_CAPABILITY_INDICATOR |
+           INKTAG_CAPABILITY_OTA_RECOVERY;
 }
 
 static void inktag_send_capabilities(uint8_t opcode, uint8_t transaction_id)
 {
     uint8_t payload[INKTAG_CAPABILITIES_EXTENDED_SIZE] = {0};
-    uint16_t modes = (uint16_t)((1u << INKTAG_DISPLAY_MODE_CALENDAR) |
+    uint16_t modes = (uint16_t)((1u << INKTAG_DISPLAY_MODE_DEVICE_INFO) |
+                                (1u << INKTAG_DISPLAY_MODE_CALENDAR) |
                                 (1u << INKTAG_DISPLAY_MODE_CLOCK) |
                                 (1u << INKTAG_DISPLAY_MODE_CLEAR) |
                                 (1u << INKTAG_DISPLAY_MODE_DIRECT_IMAGE));
@@ -278,13 +316,11 @@ static void inktag_send_capabilities(uint8_t opcode, uint8_t transaction_id)
 static void inktag_send_device_info(uint8_t opcode, uint8_t transaction_id)
 {
     /* Wire layout uses 23 fixed bytes + 5 board-name bytes + 13 GAP-name bytes. */
-    uint8_t payload[41] = {0};
+    uint8_t payload[48] = {0};
     uint8_t i;
     uint16_t offset = 23u;
-    uint8_t name_length = 13u;
+    uint8_t name_length = inktag_device_name_length;
     static const char board[] = INKTAG_TELINK_BOARD_NAME;
-    static const char name_prefix[] = "IKT_TL_";
-    static const char hex[] = "0123456789ABCDEF";
 
     payload[0] = 1u;
     payload[1] = INKTAG_TELINK_BOARD_NAME_LEN;
@@ -294,16 +330,15 @@ static void inktag_send_device_info(uint8_t opcode, uint8_t transaction_id)
     for (i = 0u; i < 6u; ++i)
         payload[5u + i] = mac_public[5u - i];
     inktag_write_u32_le(&payload[11], INKTAG_TELINK_FW_VERSION);
-    /* bytes 15..22 are the optional application-bank report; not applicable */
+    {
+        uint32_t size,crc;
+        bowtz_ota_running_image(&size,&crc);
+        inktag_write_u32_le(&payload[15],size);
+        inktag_write_u32_le(&payload[19],crc);
+    }
     memcpy(payload + offset, board, INKTAG_TELINK_BOARD_NAME_LEN);
     offset = (uint16_t)(offset + INKTAG_TELINK_BOARD_NAME_LEN);
-    memcpy(payload + offset, name_prefix, sizeof(name_prefix) - 1u);
-    payload[offset + 7u] = hex[(mac_public[2] >> 4) & 0x0Fu];
-    payload[offset + 8u] = hex[mac_public[2] & 0x0Fu];
-    payload[offset + 9u] = hex[(mac_public[1] >> 4) & 0x0Fu];
-    payload[offset + 10u] = hex[mac_public[1] & 0x0Fu];
-    payload[offset + 11u] = hex[(mac_public[0] >> 4) & 0x0Fu];
-    payload[offset + 12u] = hex[mac_public[0] & 0x0Fu];
+    memcpy(payload + offset, inktag_device_name_plain, name_length);
     offset = (uint16_t)(offset + name_length);
     inktag_reply(opcode, transaction_id, INKTAG_STATUS_OK, payload, offset);
 }
@@ -400,6 +435,10 @@ static void inktag_transfer_begin(uint8_t opcode, uint8_t transaction_id,
     }
     inktag_transfer_descriptor_t descriptor;
     uint8_t response[5];
+    if (m_recovery_mode_active) {
+        inktag_reply_status(opcode,transaction_id,INKTAG_STATUS_UNSUPPORTED);
+        return;
+    }
 
     if (m_transfer.active) {
         inktag_reply_status(opcode, transaction_id, INKTAG_STATUS_BUSY);
@@ -629,6 +668,17 @@ static void inktag_finish_commit_if_ready(void)
     memset(&m_transfer, 0, sizeof(m_transfer));
 }
 
+static uint8_t inktag_native_page_request_is_guarded(uint8_t requested_mode)
+{
+    uint8_t explicit_native_page=(uint8_t)(m_native_page_select_armed &&
+        (int32_t)(clock_time()-m_native_page_select_deadline)<0);
+    m_native_page_select_armed=0u;
+    return (uint8_t)(requested_mode!=INKTAG_DISPLAY_MODE_DEVICE_INFO &&
+        m_display_auto_refresh_hold && m_connect_mode_guard_armed &&
+        (int32_t)(clock_time()-m_connect_mode_guard_deadline)<0 &&
+        !explicit_native_page);
+}
+
 static void inktag_process_command(const uint8_t *packet, uint16_t length)
 {
     inktag_protocol_request_t request;
@@ -641,8 +691,8 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
 
     switch (request.opcode) {
     case INKTAG_CMD_HELLO:
-        if (request.payload_length != 0u) inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
-        else inktag_send_hello(request.opcode, request.transaction_id);
+        /* Only malformed HELLOs take the normal command queue. */
+        inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
         break;
     case INKTAG_CMD_GET_CAPABILITIES:
         if (request.payload_length != 0u) inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
@@ -678,6 +728,9 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
                 set_time(local);
                 settings.unix_time = local;
                 save_settings_to_flash();
+                m_native_page_select_armed = 1u;
+                m_native_page_select_deadline = clock_time() +
+                    INKTAG_NATIVE_PAGE_INTENT_TICKS;
                 inktag_send_time(request.opcode, request.transaction_id);
             }
         }
@@ -708,16 +761,19 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         } else if (epd_update_state || m_transfer.active || m_commit_pending ||
                    inktag_display_completion_active(&m_display_completion)) {
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_BUSY);
-        } else if (request.payload[0] == INKTAG_DISPLAY_MODE_CALENDAR ||
+        } else if (m_recovery_mode_active) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_OK);
+            inktag_send_event(INKTAG_EVENT_COMPLETE,INKTAG_STATUS_OK,
+                              request.opcode,request.transaction_id,0,0u);
+        } else if (request.payload[0] == INKTAG_DISPLAY_MODE_DEVICE_INFO ||
+                   request.payload[0] == INKTAG_DISPLAY_MODE_CALENDAR ||
                    request.payload[0] == INKTAG_DISPLAY_MODE_CLOCK) {
-            /* Some client builds send their default CLOCK mode as part of
-             * reconnect initialization. Treat one such request in the first
-             * 10 seconds as a no-op: complete the transaction, but preserve
-             * the current visible page. A later explicit page selection is
-             * honored and resumes normal automatic clock/calendar refresh.
+            /* Some client builds send a default CLOCK with reconnect setup.
+             * Preserve held static pages for that request, but an explicit
+             * WebUI clock/calendar action is preceded by SET_TIME and bypasses
+             * the guard for this short, one-shot intent window.
              */
-            if (m_display_auto_refresh_hold && m_connect_mode_guard_armed &&
-                (int32_t)(clock_time() - m_connect_mode_guard_deadline) < 0) {
+            if (inktag_native_page_request_is_guarded(request.payload[0])) {
                 m_connect_mode_guard_armed = 0u;
                 inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
                 inktag_send_event(INKTAG_EVENT_COMPLETE, INKTAG_STATUS_OK,
@@ -726,16 +782,19 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
                 m_connect_mode_guard_armed = 0u;
                 m_display_auto_refresh_hold = 0u;
                 m_display_mode = request.payload[0];
+                epd_invalidate_reference_frame();
                 inktag_arm_display_completion(request.opcode, request.transaction_id, 1u);
                 force_refresh_flag = 1u;
                 inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
             }
         } else if (request.payload[0] == INKTAG_DISPLAY_MODE_DIRECT_IMAGE) {
+            m_native_page_select_armed = 0u;
             m_display_mode = request.payload[0];
             inktag_arm_display_completion(request.opcode, request.transaction_id, 0u);
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
             inktag_finish_display_if_ready();
         } else if (request.payload[0] == INKTAG_DISPLAY_MODE_CLEAR) {
+            m_native_page_select_armed = 0u;
             m_display_mode = request.payload[0];
             inktag_arm_display_completion(request.opcode, request.transaction_id, 0u);
             inktag_clear_display();
@@ -744,14 +803,48 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_UNSUPPORTED);
         }
         break;
+    case INKTAG_CMD_SYSTEM_ACTION:
+        if (request.payload_length!=1u) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_INVALID_REQUEST);
+        } else if (request.payload[0]!=INKTAG_SYSTEM_ACTION_OTA_RECOVERY) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_UNSUPPORTED);
+        } else if (epd_update_state || m_transfer.active || m_commit_pending ||
+                   inktag_display_completion_active(&m_display_completion)) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_BUSY);
+        } else if (!bowtz_ota_recovery_enter()) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_PERSISTENCE_ERROR);
+        } else {
+            uint8_t ack[INKTAG_TELINK_HEADER_SIZE]={request.opcode,request.transaction_id,
+                                                    INKTAG_STATUS_OK};
+            if (!inktag_send_packet(ack,sizeof(ack))) {
+                (void)bowtz_ota_recovery_cancel_entry();
+                inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_BUSY);
+                break;
+            }
+            m_display_mode=INKTAG_DISPLAY_MODE_DEVICE_INFO;
+            m_recovery_mode_active=1u;
+            m_display_auto_refresh_hold=1u;
+            m_connect_mode_guard_armed=0u;
+            first_draw_pending=0u;
+            force_refresh_flag=0u;
+            epd_invalidate_reference_frame();
+            inktag_ota_ui_recovery_start();
+            (void)bowtz_ota_recovery_schedule_reboot();
+        }
+        break;
     case INKTAG_CMD_DISPLAY_ACTION:
         if (request.payload_length != 1u) {
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
+        } else if (m_recovery_mode_active) {
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_UNSUPPORTED);
         } else if (epd_update_state || m_transfer.active || m_commit_pending ||
                    inktag_display_completion_active(&m_display_completion)) {
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_BUSY);
         } else if (request.payload[0] == INKTAG_DISPLAY_ACTION_REFRESH) {
-            if (m_display_mode == INKTAG_DISPLAY_MODE_CLOCK) {
+            if (m_display_mode == INKTAG_DISPLAY_MODE_CLOCK ||
+                m_display_mode == INKTAG_DISPLAY_MODE_DEVICE_INFO) {
+                if (m_display_mode == INKTAG_DISPLAY_MODE_DEVICE_INFO)
+                    m_display_auto_refresh_hold = 0u;
                 force_refresh_flag = 1u;
             } else {
                 EPD_420_refresh_start();
@@ -896,6 +989,17 @@ int inktag_telink_ble_write(void *packet)
     if (length > sizeof(m_rx_packet)) return 0;
     payload = &request->value;
 
+    /* Reserve a slot for a valid, idempotent HELLO independently of the
+     * application RX packet. Keep notification I/O out of ATT dispatch. */
+    if (payload[0] == INKTAG_CMD_HELLO && length == INKTAG_TELINK_HEADER_SIZE) {
+        inktag_protocol_request_t hello;
+        if (inktag_protocol_parse_request(payload, length, &hello) == INKTAG_STATUS_OK) {
+            m_hello_received_at = clock_time();
+            m_hello_try_at = m_hello_received_at;
+            m_hello_transaction = hello.transaction_id;
+            return 0;
+        }
+    }
     /* One command at a time. Do not re-enter the shared TX buffer from the
      * ATT callback while the main loop is still processing the previous one.
      */
@@ -913,6 +1017,17 @@ uint8_t inktag_telink_led_output_active(void)
 
 void inktag_telink_ble_connect(void)
 {
+    /* A disconnect callback can race the next CCC/HELLO handshake. Retire
+     * the old session before the first new V1 packet is queued, otherwise
+     * inktag_telink_ble_process() may mistake HELLO for the stale RX frame. */
+    m_disconnect_pending = 0u;
+    m_rx_pending = 0u;
+    m_rx_length = 0u;
+    m_hello_transaction = 0u;
+    if (m_transfer.active && !m_commit_pending) inktag_transfer_abort_internal();
+    if (!m_commit_pending) inktag_display_completion_reset(&m_display_completion);
+    my_EPD_BLE_CCC[0] = 0u;
+    my_EPD_BLE_CCC[1] = 0u;
     /* E-paper retains its visible pixels without MCU-side redraws. Clear the
      * cold-boot auto-draw request so a quick first BLE connection cannot
      * replace the image that was already on the panel with the clock page.
@@ -926,27 +1041,32 @@ void inktag_telink_ble_connect(void)
 
 uint8_t inktag_telink_auto_refresh_held(void)
 {
+    if (m_transfer.active || m_commit_pending || m_recovery_mode_active) return 1u;
+    if (m_display_mode == INKTAG_DISPLAY_MODE_CLOCK ||
+        m_display_mode == INKTAG_DISPLAY_MODE_CALENDAR)
+        return 0u;
     return m_display_auto_refresh_hold;
 }
 
 void inktag_telink_ble_disconnect(void)
 {
-    /* Preserve the selected page. Resume only the two live UI modes; CLEAR
-     * and DIRECT_IMAGE (including an app-rendered info page) remain held.
-     * Do not request an immediate refresh or change the last draw timestamp.
-     */
-    m_display_auto_refresh_hold = (uint8_t)(
+    m_display_auto_refresh_hold = (uint8_t)(m_recovery_mode_active || (
         m_display_mode != INKTAG_DISPLAY_MODE_CLOCK &&
-        m_display_mode != INKTAG_DISPLAY_MODE_CALENDAR);
+        m_display_mode != INKTAG_DISPLAY_MODE_CALENDAR &&
+        m_display_mode != INKTAG_DISPLAY_MODE_DEVICE_INFO));
     m_connect_mode_guard_armed = 0u;
-    first_draw_pending = 0u;
-    force_refresh_flag = 0u;
+    m_native_page_select_armed = 0u;
+    if (m_display_auto_refresh_hold) {
+        first_draw_pending = 0u;
+        force_refresh_flag = 0u;
+    }
     m_led_test_active = 0u;
     m_indicator_active = 0u;
     m_indicator_is_on = 0u;
     m_indicator_pulses_remaining = 0u;
     bowtz_rgb_led_all_off();
     m_disconnect_pending = 1u;
+    m_hello_transaction = 0u;
     inktag_display_completion_reset(&m_display_completion);
     my_EPD_BLE_CCC[0] = 0u;
     my_EPD_BLE_CCC[1] = 0u;
@@ -975,6 +1095,7 @@ void inktag_telink_ble_process(void)
 {
     uint8_t disconnect = m_disconnect_pending;
 
+    if (!disconnect) inktag_process_hello();
     if (m_led_test_active && (int32_t)(clock_time() - m_led_test_deadline) >= 0) {
         m_led_test_active = 0u;
         bowtz_rgb_led_all_off();
@@ -999,13 +1120,37 @@ void inktag_telink_ble_process(void)
 
 uint8_t inktag_telink_static_display_active(void)
 {
-    return (uint8_t)(m_display_mode == INKTAG_DISPLAY_MODE_DIRECT_IMAGE ||
+    return (uint8_t)(m_recovery_mode_active ||
+                     m_display_mode == INKTAG_DISPLAY_MODE_DIRECT_IMAGE ||
                      m_display_mode == INKTAG_DISPLAY_MODE_CLEAR);
+}
+
+void inktag_telink_ble_set_recovery_mode(uint8_t active)
+{
+    m_recovery_mode_active=(uint8_t)(active!=0u);
+    if (m_recovery_mode_active) {
+        m_display_mode=INKTAG_DISPLAY_MODE_DEVICE_INFO;
+        m_display_auto_refresh_hold=1u;
+        m_connect_mode_guard_armed=0u;
+        first_draw_pending=0u;
+        force_refresh_flag=0u;
+    }
+}
+
+uint8_t inktag_telink_recovery_active(void)
+{
+    return m_recovery_mode_active;
 }
 
 uint8_t inktag_telink_calendar_active(void)
 {
     return (uint8_t)(m_display_mode == INKTAG_DISPLAY_MODE_CALENDAR);
+}
+
+uint8_t inktag_telink_device_info_active(void)
+{
+    return (uint8_t)(!m_recovery_mode_active &&
+                     m_display_mode == INKTAG_DISPLAY_MODE_DEVICE_INFO);
 }
 
 uint8_t inktag_telink_week_start(void)

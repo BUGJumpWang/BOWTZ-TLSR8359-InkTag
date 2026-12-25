@@ -9,6 +9,9 @@
 #include "battery.h"
 #include "app_config.h"
 #include "inktag_telink_ble.h"
+#include "inktag_ota_ui.h"
+#include "wzbz_compat.h"
+#include "wzbz_legacy_ota.h"
 
 #ifndef EPD_BLE_CHAR_UUID
 #define EPD_BLE_CHAR_UUID 0xfe, 0x82, 0xea, 0x56, 0x53, 0xe6, 0x41, 0x89, 0xa7, 0xf3, 0x64, 0x62, 0x63, 0x60, 0x64, 0x4b
@@ -58,13 +61,14 @@ static const u16 my_appearance = GAP_APPEARE_UNKNOWN;
 
 static const u16 my_gattServiceUUID = SERVICE_UUID_GENERIC_ATTRIBUTE;
 
-static const gap_periConnectParams_t my_periConnParameters = {20, 40, 0, 1000};
+static const gap_periConnectParams_t my_periConnParameters = {BOWTZ_CONN_MIN, BOWTZ_CONN_MAX, 0, BOWTZ_CONN_TIMEOUT};
 
 static u16 serviceChangeVal[2] = {0};
 
 static u8 serviceChangeCCC[2] = {0,0};
 
-extern u8 inktag_device_name_plain[14];
+extern u8 inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES];
+extern u8 inktag_device_name_length;
 
 static const u8 my_PnPtrs [] = {0x02, 0x8a, 0x24, 0x66, 0x82, 0x01, 0x00};
 
@@ -118,6 +122,30 @@ static const u8 my_EPD_BLEVersionCharVal[19] = {
     U16_LO(EPD_BLE_VER_DP_H), U16_HI(EPD_BLE_VER_DP_H),
     0xec,0x5a,0x67,0x1c,0xc1,0xb6,0x46,0xfb,0x8d,0x91,0x28,0xd8,0x03,0x00,0x75,0x62
 };
+static int wzbz_inktag_att_write(void *packet)
+{
+#if BOWTZ_ENABLE_WZBZ_WEBUI
+    wzbz_compat_deactivate();
+#endif
+    return inktag_telink_ble_write(packet);
+}
+#if BOWTZ_ENABLE_WZBZ_WEBUI
+static const u8 my_WZBZ_ServiceUUID[16] = {0x38,0x9a,0x7d,0x21,0xd3,0x83,0x4e,0x04,0xba,0xa3,0xa9,0xeb,0x10,0x7b,0x18,0x13};
+static const u8 my_WZBZ_CharUUID[16] = {0xfe,0x82,0xea,0x56,0x53,0xe6,0x41,0x89,0xa7,0xf3,0x64,0x62,0x63,0x60,0x64,0x4b};
+static const u8 my_WZBZ_CharVal[19] = {CHAR_PROP_READ|CHAR_PROP_WRITE|CHAR_PROP_WRITE_WITHOUT_RSP|CHAR_PROP_NOTIFY,U16_LO(WZBZ_CMD_OUT_DP_H),U16_HI(WZBZ_CMD_OUT_DP_H),0xfe,0x82,0xea,0x56,0x53,0xe6,0x41,0x89,0xa7,0xf3,0x64,0x62,0x63,0x60,0x64,0x4b};
+static u8 my_WZBZ_Data[247];
+static const u16 my_WZBZ_OTA_ServiceUUID = 0x221fu;
+static const u16 my_WZBZ_OTA_CharUUID = 0x331fu;
+static u8 my_WZBZ_OTA_Data[247];
+static u8 my_WZBZ_OTA_CCC[2] = {0u,0u};
+static const u8 my_WZBZ_OTA_CharVal[5] = {CHAR_PROP_READ|CHAR_PROP_WRITE|CHAR_PROP_WRITE_WITHOUT_RSP|CHAR_PROP_NOTIFY,U16_LO(WZBZ_OTA_CMD_DP_H),U16_HI(WZBZ_OTA_CMD_DP_H),U16_LO(0x331fu),U16_HI(0x331fu)};
+static int wzbz_legacy_ota_att_write(void *packet)
+{
+    wzbz_legacy_ota_write(packet);
+    return 0;
+}
+
+#endif
 
 // Include attribute (Battery service)
 static const u16 include[3] = {BATT_PS_H, BATT_LEVEL_INPUT_CCB_H, SERVICE_UUID_BATTERY};
@@ -184,12 +212,12 @@ static const u8 my_EPD_BLECharVal[19] = {
 };
 
 // TM : to modify
-static const attribute_t my_Attributes[] = {
+static attribute_t my_Attributes[] = {
 	{ATT_END_H - 1, 0,0,0,0,0},	// total num of attribute
 	// 0001 - 0007  gap
 	{7,ATT_PERMISSIONS_READ,2,2,(u8*)(&my_primaryServiceUUID), 	(u8*)(&my_gapServiceUUID), 0},
 	{0,ATT_PERMISSIONS_READ,2,sizeof(my_devNameCharVal),(u8*)(&my_characterUUID), (u8*)(my_devNameCharVal), 0},
-	{0,ATT_PERMISSIONS_READ,2,sizeof(inktag_device_name_plain) - 1u, (u8*)(&my_devNameUUID), (u8*)(inktag_device_name_plain), 0},
+	{0,ATT_PERMISSIONS_READ,2,INKTAG_DEVICE_NAME_MAX_BYTES - 1u, (u8*)(&my_devNameUUID), (u8*)(inktag_device_name_plain), 0},
 	{0,ATT_PERMISSIONS_READ,2,sizeof(my_appearanceCharVal),(u8*)(&my_characterUUID), (u8*)(my_appearanceCharVal), 0},
 	{0,ATT_PERMISSIONS_READ,2,sizeof (my_appearance), (u8*)(&my_appearanceUIID), 	(u8*)(&my_appearance), 0},
 	{0,ATT_PERMISSIONS_READ,2,sizeof(my_periConnParamCharVal),(u8*)(&my_characterUUID), (u8*)(my_periConnParamCharVal), 0},
@@ -214,7 +242,7 @@ static const attribute_t my_Attributes[] = {
 	////////////////////////////////////// Telink native OTA //////////////////////////////////////////
 	{4,ATT_PERMISSIONS_READ, 2,16,(u8*)(&my_primaryServiceUUID), (u8*)(my_OtaServiceUUID), 0},
 	{0,ATT_PERMISSIONS_READ, 2, sizeof(my_OtaCharVal),(u8*)(&my_characterUUID), (u8*)(my_OtaCharVal), 0},
-	{0,ATT_PERMISSIONS_RDWR,16,sizeof(my_OtaData),(u8*)(my_OtaUUID), (u8*)(my_OtaData), &otaWrite, &otaRead},
+	{0,ATT_PERMISSIONS_RDWR,16,sizeof(my_OtaData),(u8*)(my_OtaUUID), (u8*)(my_OtaData), &inktag_ota_ui_write, &otaRead},
 	{0,ATT_PERMISSIONS_RDWR,2,sizeof(my_OtaCCC),(u8*)(&clientCharacterCfgUUID), (u8*)(my_OtaCCC), 0},
 	////////////////////////////////////// RxTx ////////////////////////////////////////////////////
 	// RxTx Communication
@@ -225,14 +253,27 @@ static const attribute_t my_Attributes[] = {
 	////////////////////////////////////// InkTag App V2 ////////////////////////////////////////////////
     {6,ATT_PERMISSIONS_READ,2,16,(u8*)(&my_primaryServiceUUID),(u8*)(&my_EPD_BLE_ServiceUUID),0},
     {0,ATT_PERMISSIONS_READ,2,sizeof(my_EPD_BLECmdCharVal),(u8*)(&my_characterUUID),(u8*)(my_EPD_BLECmdCharVal),0},
-    {0,ATT_PERMISSIONS_WRITE,16,sizeof(my_EPD_BLE_Data),(u8*)(&my_EPD_BLEUUID),(u8*)(my_EPD_BLE_Data),(att_readwrite_callback_t)&inktag_telink_ble_write},
+    {0,ATT_PERMISSIONS_WRITE,16,sizeof(my_EPD_BLE_Data),(u8*)(&my_EPD_BLEUUID),(u8*)(my_EPD_BLE_Data),(att_readwrite_callback_t)&wzbz_inktag_att_write},
     {0,ATT_PERMISSIONS_RDWR,2,sizeof(my_EPD_BLE_CCC),(u8*)(&clientCharacterCfgUUID),(u8*)(my_EPD_BLE_CCC),0},
     {0,ATT_PERMISSIONS_READ,2,sizeof(my_EPD_BLEVersionCharVal),(u8*)(&my_characterUUID),(u8*)(my_EPD_BLEVersionCharVal),0},
     {0,ATT_PERMISSIONS_READ,16,sizeof(my_EPD_BLE_VersionValue),(u8*)(&my_EPD_BLEVersionUUID),(u8*)(my_EPD_BLE_VersionValue),0},
+#if BOWTZ_ENABLE_WZBZ_WEBUI
+    ////////////////////////////////////// WZBZ WebUI ////////////////////////////////////////////////
+    {4,ATT_PERMISSIONS_READ,2,16,(u8*)(&my_primaryServiceUUID),(u8*)(my_WZBZ_ServiceUUID),0},
+    {0,ATT_PERMISSIONS_READ,2,sizeof(my_WZBZ_CharVal),(u8*)(&my_characterUUID),(u8*)(my_WZBZ_CharVal),0},
+    {0,ATT_PERMISSIONS_WRITE,16,sizeof(my_WZBZ_Data),(u8*)(my_WZBZ_CharUUID),(u8*)(my_WZBZ_Data),(att_readwrite_callback_t)&wzbz_compat_write},
+    {0,ATT_PERMISSIONS_RDWR,2,sizeof(wzbz_compat_ccc),(u8*)(&clientCharacterCfgUUID),(u8*)(wzbz_compat_ccc),0},
+    ////////////////////////////////////// WZBZ legacy OTA ///////////////////////////////////////////
+    {4,ATT_PERMISSIONS_READ,2,2,(u8*)(&my_primaryServiceUUID),(u8*)(&my_WZBZ_OTA_ServiceUUID),0},
+    {0,ATT_PERMISSIONS_READ,2,sizeof(my_WZBZ_OTA_CharVal),(u8*)(&my_characterUUID),(u8*)(my_WZBZ_OTA_CharVal),0},
+    {0,ATT_PERMISSIONS_WRITE,2,sizeof(my_WZBZ_OTA_Data),(u8*)(&my_WZBZ_OTA_CharUUID),(u8*)(my_WZBZ_OTA_Data),(att_readwrite_callback_t)&wzbz_legacy_ota_att_write},
+    {0,ATT_PERMISSIONS_RDWR,2,sizeof(wzbz_legacy_ota_ccc),(u8*)(&clientCharacterCfgUUID),(u8*)(wzbz_legacy_ota_ccc),0},
+#endif
 };
 
 void my_att_init(void)
 {
+    my_Attributes[3].attrLen=inktag_device_name_length;
 	bls_att_setAttributeTable ((u8 *)my_Attributes);
 }
 

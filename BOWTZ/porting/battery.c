@@ -15,6 +15,7 @@
 static RAM battery_reading_t reading = {0u, BATTERY_TEMPERATURE_UNKNOWN, BATTERY_PERCENT_UNKNOWN, 0u};
 static RAM uint32_t last_sample_seconds = 0u;
 static RAM uint8_t sample_attempted = 0u;
+static RAM int16_t runtime_temperature_offset_centi_c = 0;
 
 uint16_t battery_voltage_from_adc(uint16_t code, uint16_t vref_mv)
 {
@@ -37,7 +38,7 @@ int16_t battery_temperature_from_adc(uint16_t code, uint16_t vref_mv)
     delta_uv = (int32_t)(((uint32_t)code * vref_mv * 125u + 512u) / 1024u);
     numerator = (delta_uv - 130000) * 100;
     centi = (numerator >= 0 ? numerator + 255 : numerator - 255) / 510 - 4000;
-    centi += BOWTZ_TEMPERATURE_OFFSET_CENTI_C;
+    centi += BOWTZ_TEMPERATURE_OFFSET_CENTI_C + runtime_temperature_offset_centi_c;
     if (centi < -4000 || centi > 8500) return BATTERY_TEMPERATURE_UNKNOWN;
     return (int16_t)centi;
 }
@@ -150,6 +151,13 @@ uint8_t battery_poll(uint32_t now)
     if (reading.temperature_centi_c != BATTERY_TEMPERATURE_UNKNOWN)
         reading.valid |= BATTERY_READING_TEMPERATURE_VALID;
     return 1u;
+}
+
+void battery_set_temperature_offset_centi_c(int16_t offset_centi_c)
+{
+    if (offset_centi_c < -20000) offset_centi_c = -20000;
+    if (offset_centi_c > 20000) offset_centi_c = 20000;
+    runtime_temperature_offset_centi_c = offset_centi_c;
 }
 
 const battery_reading_t *battery_get_reading(void) {return &reading;}

@@ -77,6 +77,7 @@ int16_t ref_ui_text(const char *text,int16_t x,int16_t y,uint8_t size,uint8_t in
     return x;
 }
 
+
 static void colored_text(uint8_t plane,uint8_t red,const char *text,int16_t x,int16_t y,uint8_t size)
 {
     if (plane==red) ref_ui_text(text,x,y,size,1u);
@@ -94,6 +95,21 @@ static void battery(uint8_t plane,const battery_reading_t *reading)
     } else ref_ui_text("?",372,8,12,1);
 }
 
+static void ref_ui_voltage_text(const battery_reading_t *reading,char *text)
+{
+    if (reading && (reading->valid & BATTERY_READING_VOLTAGE_VALID))
+        sprintf(text,"%u.%02uV",(unsigned)(reading->voltage_mv/1000u),(unsigned)((reading->voltage_mv%1000u)/10u));
+    else sprintf(text,"--V");
+}
+
+static void ref_ui_voltage_status(const battery_reading_t *reading)
+{
+    char text[16];
+    ref_ui_voltage_text(reading,text);
+    ref_ui_text(text,(int16_t)(359-ref_ui_text_width(text,12u)),9,12u,1u);
+    battery(0u,reading);
+}
+
 void ref_ui_telemetry_text(const battery_reading_t *reading,char *text)
 {
     char temp[16],voltage[16];int16_t tenths;
@@ -101,10 +117,46 @@ void ref_ui_telemetry_text(const battery_reading_t *reading,char *text)
         tenths=(int16_t)((reading->temperature_centi_c>=0?reading->temperature_centi_c+5:reading->temperature_centi_c-5)/10);
         sprintf(temp,"%s%u.%u℃",tenths<0?"-":"",(unsigned)((tenths<0?-tenths:tenths)/10),(unsigned)((tenths<0?-tenths:tenths)%10));
     } else sprintf(temp,"--℃");
-    if (reading && (reading->valid & BATTERY_READING_VOLTAGE_VALID))
-        sprintf(voltage,"%u.%02uV",(unsigned)(reading->voltage_mv/1000u),(unsigned)((reading->voltage_mv%1000u)/10u));
-    else sprintf(voltage,"--V");
+    ref_ui_voltage_text(reading,voltage);
     sprintf(text,"%s %s",temp,voltage);
+}
+
+static void ref_ui_logo_draw(int16_t x,int16_t y)
+{
+    static const uint8_t glyphs[6][7]={
+        {0x1fu,0x04u,0x04u,0x04u,0x04u,0x04u,0x1fu},
+        {0x11u,0x19u,0x19u,0x15u,0x13u,0x13u,0x11u},
+        {0x11u,0x12u,0x14u,0x18u,0x14u,0x12u,0x11u},
+        {0x1fu,0x04u,0x04u,0x04u,0x04u,0x04u,0x04u},
+        {0x0eu,0x11u,0x11u,0x1fu,0x11u,0x11u,0x11u},
+        {0x0eu,0x11u,0x10u,0x17u,0x11u,0x11u,0x0fu}
+    };
+    uint8_t ch,row,col;
+    for (ch=0u;ch<6u;++ch)
+        for (row=0u;row<7u;++row)
+            for (col=0u;col<5u;++col)
+                if (glyphs[ch][row]&(uint8_t)(0x10u>>col))
+                    ref_ui_pixel(x+ch*6u+col,y+row,1u);
+}
+
+void ref_ui_logo(uint8_t plane,int16_t x,int16_t y,uint8_t size)
+{
+    (void)size;
+    if (!plane) return;
+    /* Plain one-pixel rectangular outline. */
+    ref_ui_rect(x,y,42,1,1u);
+    ref_ui_rect(x,y+12,42,1,1u);
+    ref_ui_rect(x,y,1,13,1u);
+    ref_ui_rect(x+41,y,1,13,1u);
+    ref_ui_logo_draw(x+4,y+3);
+}
+
+static void ref_ui_footer_identity(int16_t x,int16_t y)
+{
+    char text[20]="[IKT-TL-000000]";
+    uint8_t i;
+    for(i=0u;i<6u;++i) text[8u+i]=(char)inktag_device_name_plain[7u+i];
+    ref_ui_text(text,x,y,12u,1u);
 }
 
 void ref_ui_frame(uint8_t plane,uint32_t unix_time,const battery_reading_t *reading)
@@ -135,9 +187,7 @@ void ref_ui_frame(uint8_t plane,uint32_t unix_time,const battery_reading_t *read
         for (i=0;i<4u;++i) {piece[0]=s[i*3];piece[1]=s[i*3+1];piece[2]=s[i*3+2];piece[3]=0;colored_text(plane,(uint8_t)(i==2u),piece,57+i*13,27,12);}
     }
     ref_lunar_text(&date,s);colored_text(plane,1,s,117,27,12);
-    ref_ui_telemetry_text(reading,s);
-    x=(int16_t)(359-ref_ui_text_width(s,12));colored_text(plane,0,s,x,9,12);
-    battery(plane,reading);
+    if (!plane) ref_ui_voltage_status(reading);
     term=ref_next_term(days,&remaining);
     if (term) {
         sprintf(s,"%u天",(unsigned)remaining);
@@ -146,37 +196,196 @@ void ref_ui_frame(uint8_t plane,uint32_t unix_time,const battery_reading_t *read
         colored_text(plane,1,term,x,25,16);x+=ref_ui_text_width(term,16)+3;
         colored_text(plane,0,s,x,30,12);
     }
-    sprintf(s,"[%s]",(const char *)inktag_device_name_plain);colored_text(plane,0,s,10,284,12);
+    if (!plane) ref_ui_footer_identity(10,283);
+    ref_ui_logo(plane,346,283,12u);
+}
+
+void ref_ui_clock_frame(uint8_t plane,uint32_t unix_time,const battery_reading_t *reading)
+{
+    ref_date_t date;uint32_t days=unix_time/86400u;char s[40];const char *term;
+    uint16_t remaining;int16_t x,width;
+    static const char *const weekdays[7]={"日","一","二","三","四","五","六"};
+    if (plane) return;
+    ref_date_from_days(days,&date);
+    ref_ui_rect(0,0,400,1,1);ref_ui_rect(0,299,400,1,1);
+    ref_ui_rect(0,0,1,300,1);ref_ui_rect(399,0,1,300,1);
+    ref_ui_rect(10,44,380,1,1);ref_ui_rect(10,279,380,1,1);
+    sprintf(s,"%04u",(unsigned)date.year);ref_ui_text(s,9,4,16u,1u);
+    ref_ui_text("年",52,7,12u,1u);sprintf(s,"%u",(unsigned)date.month);
+    ref_ui_text(s,date.month>=10u?64:67,4,16u,1u);ref_ui_text("月",82,7,12u,1u);
+    sprintf(s,"%02u",(unsigned)date.day);ref_ui_text(s,95,4,16u,1u);ref_ui_text("日",119,7,12u,1u);
+    ref_ui_text("[",141,7,12u,1u);sprintf(s,"%02u",(unsigned)date.iso_week);
+    ref_ui_text(s,148,8,12u,1u);ref_ui_text("周]",163,7,12u,1u);
+    ref_ui_text("星期",9,27,12u,1u);ref_ui_text(weekdays[date.weekday],35,27,12u,1u);
+    ref_lunar_year_text(&date,s);
+    if (date.lunar_valid) {char piece[7];uint8_t i;
+        for(i=0u;i<4u;++i){piece[0]=s[i*3u];piece[1]=s[i*3u+1u];piece[2]=s[i*3u+2u];piece[3]=0;ref_ui_text(piece,57+i*13,27,12u,1u);}}
+    ref_lunar_text(&date,s);ref_ui_text(s,117,27,12u,1u);
+    ref_ui_voltage_status(reading);
+    term=ref_next_term(days,&remaining);
+    if(term){sprintf(s,"%u天",(unsigned)remaining);width=ref_ui_text_width("距",12u)+ref_ui_text_width(term,16u)+ref_ui_text_width(s,12u)+6;
+        x=(int16_t)(389-width);ref_ui_text("距",x,30,12u,1u);x+=15;ref_ui_text(term,x,25,16u,1u);
+        x+=(int16_t)(ref_ui_text_width(term,16u)+3);ref_ui_text(s,x,30,12u,1u);}
+    ref_ui_footer_identity(10,283);ref_ui_logo(1u,346,283,12u);
+}
+
+void ref_ui_device_info_frame(uint8_t plane,const battery_reading_t *reading,
+                              const uint8_t mac[6],uint32_t fw_version)
+{
+    char text[24];
     if (plane) {
-        ref_ui_round_rect(346,284,45,12,3,1);
-        ref_ui_round_rect(347,285,43,10,2,0);
-        ref_ui_text("INKTAG",348,284,12,1);
+        ref_ui_text("DEVICE INFO",10,6,16u,1u);
+        ref_ui_logo(1u,346,283,12u);
+        return;
+    }
+    ref_ui_rect(0,0,400,1,1);ref_ui_rect(0,299,400,1,1);
+    ref_ui_rect(0,0,1,300,1);ref_ui_rect(399,0,1,300,1);
+    ref_ui_rect(10,36,380,1,1);ref_ui_rect(10,279,380,1,1);
+    ref_ui_voltage_status(reading);
+    ref_ui_text("DEVICE NAME",18,60,12u,1u);
+    ref_ui_text((const char *)inktag_device_name_plain,18,78,16u,1u);
+    ref_ui_text("BLUETOOTH MAC",18,113,12u,1u);
+    sprintf(text,"%02X:%02X:%02X:%02X:%02X:%02X",(unsigned)mac[5],(unsigned)mac[4],
+            (unsigned)mac[3],(unsigned)mac[2],(unsigned)mac[1],(unsigned)mac[0]);
+    ref_ui_text(text,18,131,16u,1u);
+    ref_ui_text("FIRMWARE",18,166,12u,1u);
+    sprintf(text,"v%u.%u.%u",(unsigned)((fw_version>>16)&0xffu),
+            (unsigned)((fw_version>>8)&0xffu),(unsigned)(fw_version&0xffu));
+    ref_ui_text(text,18,184,16u,1u);
+    ref_ui_text("TLSR8359 / 400x300 BWR",18,236,12u,1u);
+    ref_ui_footer_identity(10,283);
+}
+
+
+static void ref_ui_transfer_frame(uint8_t recovery,uint8_t plane,uint8_t percent,
+                                 uint32_t received_bytes,uint32_t total_bytes,
+                                 uint8_t total_known,uint8_t failed,const char *message,
+                                 const battery_reading_t *reading)
+{
+    char text[40];int16_t x,width;uint16_t fill;
+    if (plane) {if(recovery)ref_ui_logo(1u,178,64,12u);return;}
+    ref_ui_rect(0,0,400,1,1);ref_ui_rect(0,299,400,1,1);
+    ref_ui_rect(0,0,1,300,1);ref_ui_rect(399,0,1,300,1);
+    ref_ui_rect(10,48,380,1,1);ref_ui_rect(10,270,380,1,1);
+    ref_ui_telemetry_text(reading,text);
+    x=(int16_t)(359-ref_ui_text_width(text,12u));ref_ui_text(text,x,9,12u,1u);
+    battery(0u,reading);
+    width=ref_ui_text_width(recovery?"INKTAG RECOVERY":"FIRMWARE UPDATE",16u);
+    x=(int16_t)((400-width)/2);
+    ref_ui_text(recovery?"INKTAG RECOVERY":"FIRMWARE UPDATE",x,22,16u,1u);
+    if (recovery && !failed && !total_known)
+        ref_ui_text("SELECT FULL FIRMWARE",40,105,12u,1u);
+    else ref_ui_text(message?message:failed?"UPDATE FAILED":total_known?"WRITING FIRMWARE":"PREPARING TRANSFER",40,105,12u,1u);
+    ref_ui_rect(40,132,320,28,1u);
+    ref_ui_rect(44,136,312,20,0u);
+    fill=(uint16_t)(312u*(percent>100u?100u:percent)/100u);
+    if (fill>=5u) ref_ui_rect(44,136,(int16_t)fill,20,1u);
+    if (total_known) sprintf(text,"%u%%",(unsigned)percent);
+    else sprintf(text,"WAITING");
+    width=ref_ui_text_width(text,16u);x=(int16_t)((400-width)/2);ref_ui_text(text,x,174,16u,1u);
+    if (total_known) sprintf(text,"%u / %u KB",(unsigned)(received_bytes/1024u),(unsigned)(total_bytes/1024u));
+    else sprintf(text,"%u KB RECEIVED",(unsigned)(received_bytes/1024u));
+    width=ref_ui_text_width(text,12u);x=(int16_t)((400-width)/2);ref_ui_text(text,x,211,12u,1u);
+    ref_ui_text(recovery?"CHOOSE A COMPLETE FIRMWARE BIN":"INKTAG APP V2",recovery?105:140,278,12u,1u);
+}
+
+void ref_ui_ota_frame(uint8_t plane,uint8_t percent,uint32_t received_bytes,
+                      uint32_t total_bytes,uint8_t total_known,uint8_t failed,
+                      const battery_reading_t *reading)
+{
+    ref_ui_transfer_frame(0u,plane,percent,received_bytes,total_bytes,total_known,failed,0,reading);
+}
+
+void ref_ui_ota_frame_text(uint8_t plane,uint8_t percent,uint32_t received_bytes,
+                           uint32_t total_bytes,uint8_t total_known,const char *message,
+                           const battery_reading_t *reading)
+{
+    ref_ui_transfer_frame(0u,plane,percent,received_bytes,total_bytes,total_known,0u,message,reading);
+}
+
+void ref_ui_recovery_frame(uint8_t plane,uint8_t percent,uint32_t received_bytes,
+                           uint32_t total_bytes,uint8_t total_known,uint8_t failed,
+                           const battery_reading_t *reading)
+{
+    ref_ui_transfer_frame(1u,plane,percent,received_bytes,total_bytes,total_known,failed,0,reading);
+}
+
+/* Local seven-segment artwork. Match the measured WZBZ glyph metrics and
+ * layout without embedding glyph bitmap bytes from the reference binary. */
+enum { CLOCK_FACE_Y=83, CLOCK_FACE_HEIGHT=120, CLOCK_COLON_SIZE=13 };
+typedef struct { int8_t x,y; } clock_point_t;
+
+static uint8_t clock_edge_x(const clock_point_t *edge,uint8_t count,uint8_t row)
+{
+    uint8_t i;
+    for (i=1u;i<count;++i) if (row<=(uint8_t)edge[i].y) {
+        int16_t dy=(int16_t)(edge[i].y-edge[i-1u].y);
+        int16_t dx=(int16_t)(edge[i].x-edge[i-1u].x);
+        return (uint8_t)(edge[i-1u].x+((int16_t)(row-edge[i-1u].y)*dx)/dy);
+    }
+    return (uint8_t)edge[count-1u].x;
+}
+
+static void clock_stroke(int16_t x,int16_t y,uint8_t first,uint8_t last,
+                         const clock_point_t *left,uint8_t nl,const clock_point_t *right,uint8_t nr,
+                         uint8_t mirror)
+{
+    uint8_t row;
+    for (row=first;row<=last;++row) {
+        uint8_t lo=clock_edge_x(left,nl,row),hi=clock_edge_x(right,nr,row);
+        if (hi>=lo) ref_ui_rect(x+lo,y+(mirror?CLOCK_FACE_HEIGHT-1u-row:row),hi-lo+1u,1,1);
     }
 }
 
-static void digit(uint8_t n,int16_t x,int16_t y)
+#define CLOCK_STROKE(first,last,left,right,mirror) \
+    clock_stroke(x,y,first,last,left,sizeof(left)/sizeof(left[0]), \
+                 right,sizeof(right)/sizeof(right[0]),mirror)
+
+static void clock_digit(uint8_t digit,int16_t x,int16_t y)
 {
     static const uint8_t masks[10]={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
-    uint8_t m;
-    /* Modern capsule digits: every stroke has the same width and radius;
-     * adjoining strokes overlap to create smooth, filled joins. */
-    if(n==1u) {ref_ui_round_rect((int16_t)(x+21),(int16_t)(y+5),12,112,6,1);return;}
-    m=masks[n];
-    if (m&1u) ref_ui_round_rect((int16_t)(x+3),y,49,12,6,1);
-    if (m&8u) ref_ui_round_rect((int16_t)(x+3),(int16_t)(y+110),49,12,6,1);
-    if (m&64u) ref_ui_round_rect((int16_t)(x+3),(int16_t)(y+55),49,12,6,1);
-    if (m&32u) ref_ui_round_rect(x,(int16_t)(y+6),12,(m&64u)?61:49,6,1);
-    if (m&2u) ref_ui_round_rect((int16_t)(x+43),(int16_t)(y+6),12,(m&64u)?61:49,6,1);
-    if (m&16u) ref_ui_round_rect(x,(int16_t)(y+((m&64u)?55:67)),12,(m&64u)?61:49,6,1);
-    if (m&4u) ref_ui_round_rect((int16_t)(x+43),(int16_t)(y+((m&64u)?55:67)),12,(m&64u)?61:49,6,1);
+    static const clock_point_t top_l[]={{7,0},{2,3},{0,7},{12,12}};
+    static const clock_point_t top_r[]={{57,0},{52,12}};
+    static const clock_point_t mid_l[]={{12,54},{7,60},{12,66}};
+    static const clock_point_t mid_r[]={{56,54},{62,60},{56,66}};
+    static const clock_point_t ul_l[]={{0,12},{0,54},{3,56}};
+    static const clock_point_t ul_r[]={{2,12},{12,16},{12,47},{3,56}};
+    static const clock_point_t four_ul_l[]={{0,1},{0,54},{3,56}};
+    static const clock_point_t four_ul_r[]={{1,1},{8,5},{12,13},{12,47},{3,56}};
+    static const clock_point_t ur_l[]={{61,0},{56,12},{56,47},{66,57}};
+    static const clock_point_t ur_r[]={{62,0},{67,4},{69,8},{69,53},{66,57}};
+    static const clock_point_t one_l[]={{5,0},{0,13},{0,48},{9,57}};
+    static const clock_point_t one_r[]={{6,0},{11,4},{13,8},{13,54},{10,57}};
+    uint8_t mask=masks[digit];
+    if (digit==1u) {
+        CLOCK_STROKE(0u,57u,one_l,one_r,0u);
+        CLOCK_STROKE(0u,57u,one_l,one_r,1u);
+        return;
+    }
+    if (mask&1u) CLOCK_STROKE(0u,12u,top_l,top_r,0u);
+    if (mask&2u) CLOCK_STROKE(0u,57u,ur_l,ur_r,0u);
+    if (mask&4u) CLOCK_STROKE(0u,57u,ur_l,ur_r,1u);
+    if (mask&8u) CLOCK_STROKE(0u,12u,top_l,top_r,1u);
+    if (mask&16u) CLOCK_STROKE(12u,56u,ul_l,ul_r,1u);
+    if (digit==4u) CLOCK_STROKE(1u,56u,four_ul_l,four_ul_r,0u);
+    else if (mask&32u) CLOCK_STROKE(12u,56u,ul_l,ul_r,0u);
+    if (mask&64u) CLOCK_STROKE(54u,66u,mid_l,mid_r,0u);
 }
+#undef CLOCK_STROKE
 
 void ref_ui_clock_digits(uint32_t unix_time)
 {
-    uint32_t sod=unix_time%86400u;uint8_t hh=(uint8_t)(sod/3600u),mm=(uint8_t)((sod/60u)%60u);
-    digit(hh/10u,56,100);digit(hh%10u,124,100);
-    ref_ui_rect(194,128,12,12,1);ref_ui_rect(194,184,12,12,1);
-    digit(mm/10u,222,100);digit(mm%10u,290,100);
+    uint32_t sod=unix_time%86400u;
+    uint8_t hh=(uint8_t)(sod/3600u),mm=(uint8_t)((sod/60u)%60u);
+    uint8_t n[4]={hh/10u,hh%10u,mm/10u,mm%10u};
+    static const int16_t cells[4]={12,98,216,302};
+    uint8_t i;
+    for (i=0u;i<4u;++i) {
+        int16_t width=n[i]==1u?14:70;
+        clock_digit(n[i],(int16_t)(cells[i]+(86-width)/2),CLOCK_FACE_Y);
+    }
+    ref_ui_rect(193,CLOCK_FACE_Y+27,CLOCK_COLON_SIZE,CLOCK_COLON_SIZE,1);
+    ref_ui_rect(193,CLOCK_FACE_Y+80,CLOCK_COLON_SIZE,CLOCK_COLON_SIZE,1);
 }
 
 void ref_ui_calendar_plane(uint8_t plane,uint32_t unix_time,uint8_t week_start)

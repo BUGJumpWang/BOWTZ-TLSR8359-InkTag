@@ -1,6 +1,6 @@
-# BOWTZ / InkTag App V2 port audit
+# BOWTZ / InkTag App V2 port audit (v5.3.6)
 
-Historical source/hardware audit for the public InkTag App V2 port. The current build/test state is in [`porting/PORT_STATUS.md`](porting/PORT_STATUS.md); current release details are in [`release/v5.3.5/README_CN.md`](release/v5.3.5/README_CN.md).
+Historical source/hardware audit for the public InkTag App V2 port. The current build/test state is in [`porting/PORT_STATUS.md`](porting/PORT_STATUS.md); current release details are in [`release/v5.3.8/README_CN.md`](release/v5.3.8/README_CN.md).
 
 ## Target board
 
@@ -26,4 +26,4 @@ The current adapter implements handshake/device/status/time/profile, clock/calen
 
 ## Source and license scope
 
-The public InkTag repository supplies shared protocol/codec source, but not the complete proprietary TLSR application source. This project reuses the shared App V2 files under their retained AGPL-3.0-only notice and provides a BOWTZ/Telink implementation. Telink SDK components and TC32 are excluded from the public repository due to commercial/confidential license notices. See [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+The public InkTag repository supplies shared protocol/codec source, but not the complete proprietary TLSR application source. This project reuses the shared App V2 files under their retained AGPL-3.0-only notice and provides a BOWTZ/Telink implementation. Telink SDK components and TC32 are excluded from the public repository due to commercial/confidential license notices. See the repository-root [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).

@@ -30,3 +30,4 @@ uint8_t get_battery_level(uint16_t battery_mv);
 int16_t get_temperature_c(void); /* signed whole degrees, -32768 if invalid */
 uint16_t battery_voltage_from_adc(uint16_t code, uint16_t vref_mv);
 int16_t battery_temperature_from_adc(uint16_t code, uint16_t vref_mv);
+void battery_set_temperature_offset_centi_c(int16_t offset_centi_c);

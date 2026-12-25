@@ -112,10 +112,9 @@ void EPD_420_write_plane(uint8_t cmd, const uint8_t *buf, int size)
     EPD_WriteCmd(cmd);
 
     /* Keep CS asserted for the whole data phase.
-     * SSD1683 0x24 B/W RAM is active-low for black, while 0x26 RED RAM is
-     * active-high for red. Do NOT invert both planes: an all-zero red buffer
-     * must be transmitted as 0x00 (no red), not 0xFF (full red screen).
-     */
+     * The BOWTZ framebuffer stores 1=ink. Its verified color path
+     * complements B/W 0x24 and writes red 0x26 as-is. Do not transfer
+     * another driver API bitmap-polarity convention to this framebuffer. */
     gpio_write(EPD_CS, 0);
     EPD_ENABLE_WRITE_DATA();
     for (i = 0; i < size; i++)
@@ -140,16 +139,17 @@ void EPD_420_write_bw_previous(const uint8_t *buf)
     EPD_WriteCmd(0x26u);
     gpio_write(EPD_CS, 0);
     EPD_ENABLE_WRITE_DATA();
-    /* Match GxEPD2 writeImageToPrevious(): 0x26 receives the source black
-     * bitmap with its normal ink=1 polarity during differential refresh. */
-    for (i=0u; i<EPD_PLANE_SIZE; ++i) EPD_SPI_Write(buf[i]);
+    /* Match the current B/W RAM encoding as well as GxEPD2's previous-frame
+     * contract. This application uses ink=1, but 0x24 B/W RAM stores black
+     * active-low, so BOTH 0x24 current and 0x26 previous receive ~buf. */
+    for (i=0u; i<EPD_PLANE_SIZE; ++i) EPD_SPI_Write((uint8_t)~buf[i]);
     gpio_write(EPD_CS, 1);
 }
 
-void EPD_420_write_bw_window(const uint8_t *buf, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+static void epd_write_bw_window(uint8_t cmd, const uint8_t *buf, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
 {
     uint16_t row,col,end_x,end_y;
-    if (!buf || !w || !h || (x&7u) || (w&7u) ||
+    if (!w || !h || (x&7u) || (w&7u) ||
         x>=EPD_WIDTH || y>=EPD_HEIGHT || w>EPD_WIDTH-x || h>EPD_HEIGHT-y) return;
     end_x=(uint16_t)(x+w-1u);end_y=(uint16_t)(y+h-1u);
     EPD_WriteCmd(0x11u);EPD_WriteData(0x03u);
@@ -157,21 +157,79 @@ void EPD_420_write_bw_window(const uint8_t *buf, uint16_t x, uint16_t y, uint16_
     EPD_WriteCmd(0x45u);EPD_WriteData(y&255u);EPD_WriteData(y>>8);EPD_WriteData(end_y&255u);EPD_WriteData(end_y>>8);
     EPD_WriteCmd(0x4eu);EPD_WriteData(x/8u);
     EPD_WriteCmd(0x4fu);EPD_WriteData(y&255u);EPD_WriteData(y>>8);
-    EPD_WriteCmd(0x24u);
+    EPD_WriteCmd(cmd);
     gpio_write(EPD_CS,0);EPD_ENABLE_WRITE_DATA();
     for (row=y;row<y+h;++row)
         for (col=x/8u;col<(x+w)/8u;++col)
-            EPD_SPI_Write((uint8_t)~buf[row*EPD_LINE_BYTES+col]);
+            EPD_SPI_Write(buf ? (cmd==0x24u?(uint8_t)~buf[row*EPD_LINE_BYTES+col]:
+                buf[row*EPD_LINE_BYTES+col]) : (cmd==0x26u?0xffu:0x00u));
     gpio_write(EPD_CS,1);
 }
 
-void EPD_420_refresh_bw_start(void)
+void EPD_420_write_bw_window(const uint8_t *buf, uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+{
+    if (buf) epd_write_bw_window(0x24u,buf,x,y,w,h);
+}
+
+void EPD_420_write_red_sentinel_window(uint16_t x,uint16_t y,uint16_t w,uint16_t h)
+{
+    epd_write_bw_window(0x26u,0,x,y,w,h);
+}
+
+uint8_t EPD_420_refresh_bw_start(void)
 {
     /* Window/counters were set by EPD_420_write_bw_window(). */
     EPD_WriteCmd(0x22u);
     EPD_WriteData(0xdcu);
     EPD_WriteCmd(0x20u);
+    /* A controller that accepts the differential sequence asserts BUSY.
+     * If it does not, the caller can immediately fall back to a visible full
+     * refresh instead of silently leaving the previous frame on the panel. */
+    WaitMs(2);
+    return EPD_420_is_busy();
 }
+
+#if BOWTZ_CLOCK_PARTIAL_REFRESH
+/* Start the WZBZ v1.1 fast clock waveform after caller loads current RAM. */
+void EPD_420_clock_partial_start(void)
+{
+    static const uint8_t phase[4][7] = {
+        {0x00,0x00,0x00,0x00,0x00,0x00,0x00},
+        {0x00,0xbf,0x00,0xff,0x00,0x00,0x00},
+        {0x01,0xbf,0x00,0x00,0x00,0x02,0x00},
+        {0x01,0x5f,0x00,0x00,0x00,0x05,0x00},
+    };
+    uint8_t row,col;
+    EPD_WriteCmd(0x74u); EPD_WriteData(0x54u);
+    EPD_WriteCmd(0x7eu); EPD_WriteData(0x3bu);
+    EPD_WriteCmd(0x01u); EPD_WriteData(0x2bu); EPD_WriteData(0x01u); EPD_WriteData(0x00u);
+    EPD_WriteCmd(0x3cu); EPD_WriteData(0x01u);
+    EPD_WriteCmd(0x18u); EPD_WriteData(0x80u);
+    /* WZBZ v1.1 fast clock profile. */
+    EPD_WriteCmd(0x21u); EPD_WriteData(0x80u); EPD_WriteData(0x00u);
+    EPD_WriteCmd(0x32u);
+    for(row=0u;row<4u;++row) {
+        for(col=0u;col<7u;++col) EPD_WriteData(phase[row][col]);
+        for(col=0u;col<49u;++col) EPD_WriteData(0u);
+    }
+    EPD_WriteData(0x04u); EPD_WriteData(0x00u); EPD_WriteData(0x00u);
+    EPD_WriteCmd(0x3fu); EPD_WriteData(0x22u);
+    EPD_WriteCmd(0x03u); EPD_WriteData(0x17u);
+    EPD_WriteCmd(0x04u); EPD_WriteData(0x41u); EPD_WriteData(0x94u); EPD_WriteData(0x32u);
+    EPD_WriteCmd(0x2cu); EPD_WriteData(0x36u);
+    EPD_WriteCmd(0x22u); EPD_WriteData(0xc7u);
+    EPD_WriteCmd(0x20u);
+}
+
+void EPD_420_clock_partial_finish(void)
+{
+    EPD_WriteCmd(0x22u); EPD_WriteData(0x83u);
+    EPD_WriteCmd(0x20u);
+    WaitMs(20u);
+    EPD_WriteCmd(0x02u);
+    epd_wait_idle(200u);
+}
+#endif
 
 void EPD_420_refresh_start(void)
 {

@@ -31,7 +31,8 @@ bool inktag_protocol_command_mutates_persistent_state(
                 (payload[0] == INKTAG_TEST_TIME_SHIFT || payload[0] == INKTAG_TEST_TIME_SET);
         case INKTAG_CMD_SYSTEM_ACTION:
             if (payload == NULL || payload_length == 0u) return false;
-            return payload[0] == INKTAG_SYSTEM_ACTION_SLEEP ||
+            return payload[0] == INKTAG_SYSTEM_ACTION_OTA_RECOVERY ||
+                   payload[0] == INKTAG_SYSTEM_ACTION_SLEEP ||
                    payload[0] == INKTAG_SYSTEM_ACTION_RESET_SETTINGS ||
                    payload[0] == INKTAG_SYSTEM_ACTION_CLEAR_USER_DATA;
         default:

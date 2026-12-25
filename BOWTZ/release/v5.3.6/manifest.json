@@ -1,0 +1,141 @@
+{
+  "firmware": "BOWTZ InkTag 5.3.6",
+  "timekeeping": {
+    "clock_time_hz": 16000000,
+    "factory_trim_ticks_per_second": 0,
+    "set_time_resets_tick_phase": true,
+    "handler_catches_up_elapsed_whole_seconds": true
+  },
+  "target": "TLSR8359 / HINK-E042A31-A1 / 400x300 BWR",
+  "built_at": "2026-12-25T21:54:41.543597+08:00",
+  "hardware_tested": false,
+  "recommended": "BOWTZ_InkTag_v5.3.6.bin",
+  "telemetry_display": {
+    "voltage_pages": [
+      "clock",
+      "calendar",
+      "device_info",
+      "ota"
+    ],
+    "temperature_pages": [
+      "ota"
+    ],
+    "source_label": "SoC internal temperature sensor; not ambient or panel temperature",
+    "temperature_unit_display_c": 0.1,
+    "voltage_unit_display_v": 0.01,
+    "voltage_checkpoint": {
+      "pages": [
+        "clock",
+        "calendar",
+        "device_info"
+      ],
+      "interval_seconds": 604800,
+      "latest_valid_adc_reading": true,
+      "compare_rounded_display_mv": 10,
+      "changed_value_refresh": "one full refresh of the current native page",
+      "unchanged_value_refresh": false,
+      "timestamp_and_value_persisted": true
+    },
+    "native_device_info_display_mode": 0,
+    "static_uploaded_pages_overlaid": false
+  },
+  "clock_digit_style": {
+    "type": "local seven-segment reconstruction from measured reference metrics",
+    "height_px": 120,
+    "standard_width_px": 70,
+    "one_width_px": 14,
+    "colon_width_px": 13,
+    "digit_cell_step_px": 86,
+    "top_y": 83,
+    "embedded_reference_glyph_bitmaps": false
+  },
+  "clock_partial": {
+    "experimental": false,
+    "bw_write_extent": [
+      0,
+      0,
+      400,
+      296
+    ],
+    "red_write_extent": [
+      0,
+      0,
+      400,
+      300
+    ],
+    "ram_command": "Clock page has an all-white 0x26 plane; each C7 update preloads raw 0xff across the full red RAM, then writes the current 0x24 B/W frame",
+    "lut_data_bytes": 227,
+    "activation": "0x21 80 00, 0x22 C7, 0x20 (WZBZ v1.1 clock profile)",
+    "full_refresh_interval_hours": 24,
+    "full_refresh_on_unix_day_change": false,
+    "partial_clock_refreshes_per_day": "unlimited",
+    "partial_clock_red_safe_full_fallback": false,
+    "busy_start_check_ms": 0,
+    "sample_busy_immediately_after_activation": false,
+    "minimum_busy_ms": 0,
+    "busy_timeout_ms": 0,
+    "fixed_settle_ms": 200,
+    "latch_full_fallback_until_reboot": false,
+    "busy_fault_fallback": "disabled for C7 clock refresh; use WZBZ-style fixed settle and finish sequence",
+    "clock_page_red_content": "none; calendar, device info and OTA keep their separate three-colour rendering",
+    "red_sentinel_polarity_on_hardware_verified": false
+  },
+  "offline_native_refresh": {
+    "clock_calendar_continue_after_ble_disconnect": true,
+    "deep_retention_spi_gpio_restore_before_command": true,
+    "restore_scope": "CS/RESET output direction and high idle level before the next EPD command",
+    "static_direct_image_and_clear_hold": true,
+    "host_gpio_loss_regression": true,
+    "physical_hink_verified": false
+  },
+  "ble_first_hello": {
+    "stale_disconnect_rx_race_reset_on_connect": true,
+    "dedicated_pending_transaction": true,
+    "notify_retry_interval_ms": 20,
+    "notify_expiry_ms": 3000,
+    "conn_param_update_after_successful_notify_enqueue": true,
+    "initial_no_suspend_ms": 2000,
+    "conn_param_update_cooldown_ms": 1000
+  },
+  "wzbz_webui_prototype_enabled": false,
+  "native_ota_cap_bytes": 196608,
+  "recovery_ota": {
+    "enabled_in_normal_firmware": true,
+    "recovery_name_suffix": "_OTA",
+    "client_action": "InkTag V2 SYSTEM_ACTION OTA_RECOVERY",
+    "client_flow": "request entry, reconnect by IKT_TL_<device>_OTA, upload the WebUI OTA ZIP wrapper",
+    "dedicated_ota_firmware": true,
+    "writer": "WebUI telink-fixed-recovery-v2 compatibility not yet implemented; native Telink dual-bank Legacy BLE OTA remains active",
+    "max_full_bin_bytes": 196608,
+    "image_crc32_included": true,
+    "progress_total_from_telink_header_plus_crc32": true,
+    "recovery_marker_flash_address": "0x78150",
+    "publisher_signature_verification": false,
+    "webui_ota_zip_generated": true,
+    "webui_recovery_gatt_implemented": false,
+    "webui_ota_hardware_verified": false,
+    "webui_source_in_checkout": false,
+    "browser_reconnect_verified": false,
+    "physical_handoff_verified": false
+  },
+  "variants": [
+    {
+      "file": "BOWTZ_InkTag_v5.3.6.bin",
+      "variant": "official",
+      "partial_refresh": true,
+      "bytes": 104660,
+      "header_bytes": 104656,
+      "sha256": "f05b96b21ba548ec3c03b758c7b88df660870c72177bd39eccdd4e27c6a06acf",
+      "crc32": "4D1F1590",
+      "elf_size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  83292\t   4656\t  17177\t 105125\t  19aa5\tE:\\BOWTZ_InkTag_v5_2\\BOWTZ\\tlsr8359\\firmware\\out\\BOWTZ_ESL.elf",
+      "startup_header_valid": true,
+      "crc_valid": true
+    }
+  ],
+  "webui_ota_package": {
+    "file": "BOWTZ_InkTag_v5.3.6_webui_ota.zip",
+    "bytes": 105374,
+    "sha256": "d16782bab6e99750a3bbb365056caaa53a49848d9417ece2f5bda9efd514b5d1",
+    "webui_gatt_compatible": false
+  }
+}

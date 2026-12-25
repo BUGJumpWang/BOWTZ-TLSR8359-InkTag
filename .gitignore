@@ -33,3 +33,6 @@ Thumbs.db
 # Local backups created by the overlay tools
 *.inktag-backup
 *.before-inktag-build-all
+
+/Beta/
+/webui-standalone/

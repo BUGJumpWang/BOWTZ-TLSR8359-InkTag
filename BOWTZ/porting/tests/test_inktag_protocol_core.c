@@ -23,6 +23,8 @@ static bool collect_sink(void *context, uint8_t *decoded, uint16_t length)
 
 int main(void)
 {
+    const uint8_t recovery_action=INKTAG_SYSTEM_ACTION_OTA_RECOVERY;
+    const uint8_t reset_action=INKTAG_SYSTEM_ACTION_RESET;
     uint8_t request_packet[3] = {
         INKTAG_CMD_HELLO, 0x41u, INKTAG_RELEASE_FRAME_TAG
     };
@@ -33,6 +35,12 @@ int main(void)
     uint32_t crc;
     sink_buffer_t sink = {{0}, 0};
 
+    assert(inktag_protocol_command_mutates_persistent_state(
+        INKTAG_CMD_SYSTEM_ACTION,&recovery_action,1u));
+    assert(!inktag_protocol_command_mutates_persistent_state(
+        INKTAG_CMD_SYSTEM_ACTION,&recovery_action,0u));
+    assert(!inktag_protocol_command_mutates_persistent_state(
+        INKTAG_CMD_SYSTEM_ACTION,&reset_action,1u));
     assert(inktag_protocol_parse_request(request_packet, sizeof(request_packet),
                                          &request) == INKTAG_STATUS_OK);
     assert(request.opcode == INKTAG_CMD_HELLO);

@@ -1,0 +1,17 @@
+BOWTZ InkTag v5.3.8 host verification
+
+PASS: Full host suite: BOWTZ/porting/tests/run-host-tests.sh
+PASS: OTA uploader Node tests (6 cases)
+PASS: Native BLE frame to firmware OTA handler interoperability
+  - Full 192 KiB BIN and v5.3.7 BIN
+  - Both OTA target banks (0x00000 and 0x40000)
+  - Exact staged-byte preservation and single deferred END
+  - Corrupted staged image rejected before END
+PASS: Host syntax check for 24 active C translation units
+PASS: TC32 official firmware build, startup header and BIN CRC32 validation
+
+Build artifact: BOWTZ_InkTag_v5.3.8.bin (106084 bytes)
+SHA-256: 5848af5370fc32963b53e4e53b501703d6eeb0a804c78e15ae2cb12134ae7d68
+CRC32: 52317D57
+
+Not verified: physical HINK BLE transfer, power interruption, reboot/reconnect, and display refresh behavior during an OTA write. Do not interpret host tests as hardware OTA certification.

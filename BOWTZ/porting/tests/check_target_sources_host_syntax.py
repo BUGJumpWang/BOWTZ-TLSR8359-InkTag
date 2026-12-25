@@ -34,6 +34,12 @@ missing = [name for name in objects if not (SRC / f"{name}.c").is_file()]
 if missing:
     raise SystemExit("project.mk has no matching source files: " + ", ".join(missing))
 
+# Match the release makefile's default object filter. The disabled protocol
+# has its own stub-based tests, rather than enabled ATT handles in this build.
+makefile = (FW / "makefile").read_text(encoding="utf-8")
+if "$(filter-out $(OUT_PATH)/wzbz_%.o,$(OBJS))" in makefile:
+    objects = [name for name in objects if not name.startswith("wzbz_")]
+
 include_dirs = [
     SDK / "components",
     SRC,

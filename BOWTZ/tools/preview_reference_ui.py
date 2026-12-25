@@ -3,12 +3,15 @@
 from pathlib import Path
 import argparse,sys
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'.local/build-deps'))
+sys.path.append(str(ROOT/'.local/build-deps'))
 from PIL import Image
 
 def render(prefix):
-    for mode in ('clock','calendar'):
-        black=Path(str(prefix)+'_'+mode+'_black.bin').read_bytes()
+    for mode in ('clock','calendar','ota','device_info','recovery'):
+        black_path=Path(str(prefix)+'_'+mode+'_black.bin')
+        if mode in ('device_info','recovery') and not black_path.is_file():
+            continue
+        black=black_path.read_bytes()
         red=Path(str(prefix)+'_'+mode+'_red.bin').read_bytes()
         assert len(black)==len(red)==15000
         im=Image.new('RGB',(400,300),(244,242,232))

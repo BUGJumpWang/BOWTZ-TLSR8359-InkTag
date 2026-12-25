@@ -33,7 +33,7 @@ assert text.count("uint8_t *packet = m_tx_packet;") == 2
 assert "sizeof(packet)" not in text
 assert text.count("sizeof(m_tx_packet)") == 3
 assert "uint8_t payload[96]" not in text
-assert "uint8_t payload[41]" in text
+assert "uint8_t payload[48]" in text
 
 # An overlapping ATT write is dropped instead of re-entering the shared TX
 # scratch buffer from the controller callback context.

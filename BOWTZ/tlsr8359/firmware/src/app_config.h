@@ -6,7 +6,14 @@ extern "C" {
 
 #define CLOCK_SYS_CLOCK_HZ  	24000000
 
-#define ADVERTISING_INTERVAL 1600
+#define ADVERTISING_INTERVAL 400  /* 250 ms in 0.625 ms units */
+#define BOWTZ_CONN_MIN 12u         /* 15 ms in 1.25 ms units */
+#define BOWTZ_CONN_MAX 24u         /* 30 ms */
+#define BOWTZ_CONN_TIMEOUT 400u    /* 4 s in 10 ms units */
+
+#ifndef BOWTZ_ENABLE_WZBZ_WEBUI
+#define BOWTZ_ENABLE_WZBZ_WEBUI 0
+#endif
 
 #define RAM _attribute_data_retention_ // short version, this is needed to keep the values in ram after sleep
 
@@ -76,9 +83,24 @@ typedef enum
 	EPD_BLE_VER_CD_H,
 	EPD_BLE_VER_DP_H,
 
+#if BOWTZ_ENABLE_WZBZ_WEBUI
+	//// WZBZ v1.1 WebUI compatibility ////
+	WZBZ_PS_H,
+	WZBZ_CMD_CD_H,
+	WZBZ_CMD_DP_H,
+	WZBZ_CMD_CCC_H,
+	WZBZ_OTA_PS_H,
+	WZBZ_OTA_CMD_CD_H,
+	WZBZ_OTA_CMD_DP_H,
+	WZBZ_OTA_CMD_CCC_H,
+#endif
+
 	ATT_END_H,
 
 }ATT_HANDLE;
+
+#define WZBZ_CMD_OUT_DP_H WZBZ_CMD_DP_H
+#define WZBZ_OTA_CMD_OUT_DP_H WZBZ_OTA_CMD_DP_H
 
 #include "vendor/common/default_config.h"
 

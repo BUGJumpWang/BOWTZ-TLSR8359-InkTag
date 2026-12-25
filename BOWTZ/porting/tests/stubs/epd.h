@@ -10,3 +10,4 @@ void epd_pixel(int16_t x, int16_t y);
 void EPD_420_init(void);
 void EPD_420_write_plane(uint8_t cmd, const uint8_t *buf, int size);
 void EPD_420_refresh_start(void);
+void epd_display_calendar(uint32_t local_unix_time,uint8_t ble_connected,uint8_t week_start);
