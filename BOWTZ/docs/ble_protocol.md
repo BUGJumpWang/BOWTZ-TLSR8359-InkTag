@@ -1,4 +1,4 @@
-# BOWTZ BLE protocol notes (TLSR8359 v5.2 baseline)
+# BOWTZ BLE protocol notes (TLSR8359 v5.3.9)
 
 The active firmware exposes two BLE application layers:
 
@@ -20,6 +20,6 @@ Use the compatible InkTag App V2 client for normal tag operations. The official 
 - OTA data characteristic: `00010203-0405-0607-0809-0a0b0c0d2b12`
 - Characteristic properties: Read, Notify, Write Without Response. A CCC descriptor enables the result notification.
 
-The OTA characteristic delegates directly to the TLSR8359 SDK's `otaWrite` / `otaRead`. Data transfer follows Telink Legacy OTA framing. Do not use the former private Nordic command `05 A5`, nRF DFU, GPREGRET, S132 or `nrfutil` instructions with this MCU.
+The BZO3 receiver exposes correlated status notifications, verifies the staged BIN and submits native data frames and END to the Telink SDK. The official uploader checks the running image on reconnect.
 
 Use `ota_uploader/index.html` for uploads; see [`ota.md`](ota.md) for the packet format, Flash map, build checks and safety limitations.

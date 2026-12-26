@@ -23,6 +23,9 @@ uint32_t get_crc(void);
 /* Stable BLE public address stored beside settings, outside the OTA bank. */
 uint8_t bowtz_ble_identity_load(uint8_t mac[6]);
 uint8_t bowtz_ble_identity_store(const uint8_t mac[6]);
+uint8_t bowtz_ble_name_suffix_load(uint8_t suffix[6]);
+void bowtz_ble_resolve_suffix(uint8_t suffix[6],const volatile uint8_t marker[10]);
+uint8_t bowtz_ble_name_suffix_store(const uint8_t suffix[6]);
 uint8_t bowtz_voltage_checkpoint_load(uint32_t *sampled_at,uint16_t *voltage_mv);
 uint8_t bowtz_voltage_checkpoint_store(uint32_t sampled_at,uint16_t voltage_mv);
 uint8_t bowtz_ota_recovery_marker_load(void);

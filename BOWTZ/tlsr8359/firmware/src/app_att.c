@@ -91,7 +91,20 @@ RAM u8 my_tempVal[2] 	= {0x00, 0x80};
 static const u8 my_OtaServiceUUID[16] = TELINK_OTA_UUID_SERVICE;
 static const u8 my_OtaUUID[16] = TELINK_SPP_DATA_OTA;
 static u8 my_OtaData[20] = {0};
+static int bowtz_ota_read(void *packet)
+{
+    inktag_ota_ui_status(my_OtaData);
+    return otaRead(packet);
+}
 static u8 my_OtaCCC[2] = {0, 0};
+uint8_t bowtz_ota_notify_status(uint8_t token)
+{
+    uint8_t status[20];
+    if(!(my_OtaCCC[0]&1u)) return 0u;
+    inktag_ota_ui_status(status);
+    status[2]='N';status[3]=token;
+    return (uint8_t)(bls_att_pushNotifyData(OTA_CMD_OUT_DP_H,status,sizeof(status))==BLE_SUCCESS);
+}
 
 // RxTx Char
 static const  u16 my_RxTxUUID				= 0x1f1f;
@@ -242,7 +255,7 @@ static attribute_t my_Attributes[] = {
 	////////////////////////////////////// Telink native OTA //////////////////////////////////////////
 	{4,ATT_PERMISSIONS_READ, 2,16,(u8*)(&my_primaryServiceUUID), (u8*)(my_OtaServiceUUID), 0},
 	{0,ATT_PERMISSIONS_READ, 2, sizeof(my_OtaCharVal),(u8*)(&my_characterUUID), (u8*)(my_OtaCharVal), 0},
-	{0,ATT_PERMISSIONS_RDWR,16,sizeof(my_OtaData),(u8*)(my_OtaUUID), (u8*)(my_OtaData), &inktag_ota_ui_write, &otaRead},
+	{0,ATT_PERMISSIONS_RDWR,16,sizeof(my_OtaData),(u8*)(my_OtaUUID), (u8*)(my_OtaData), &inktag_ota_ui_write, &bowtz_ota_read},
 	{0,ATT_PERMISSIONS_RDWR,2,sizeof(my_OtaCCC),(u8*)(&clientCharacterCfgUUID), (u8*)(my_OtaCCC), 0},
 	////////////////////////////////////// RxTx ////////////////////////////////////////////////////
 	// RxTx Communication

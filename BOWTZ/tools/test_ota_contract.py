@@ -12,7 +12,8 @@ assert 'def patch_main(' in main_overlay
 assert 'patch_main(src / \"main.c\", args.dry_run)' in main_overlay
 
 assert 'TELINK_OTA_UUID_SERVICE' in app_att
-assert '&inktag_ota_ui_write, &otaRead' in app_att
+assert '&inktag_ota_ui_write, &bowtz_ota_read' in app_att
+assert 'inktag_ota_ui_status(my_OtaData);' in app_att and 'return otaRead(packet);' in app_att
 assert 'CHAR_PROP_READ | CHAR_PROP_NOTIFY | CHAR_PROP_WRITE_WITHOUT_RSP' in app_att
 assert '0x12,0x2B,0x0d,0x0c' in app_att
 assert 'bls_ota_set_fwSize_and_fwBootAddr(BOWTZ_OTA_MAX_FW_SIZE_K, BOWTZ_OTA_ALT_BOOT_ADDR)' in ota

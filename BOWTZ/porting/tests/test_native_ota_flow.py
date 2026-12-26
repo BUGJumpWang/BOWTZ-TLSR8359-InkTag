@@ -20,8 +20,9 @@ if not gcc:
 emit = r'''
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
-const [mod,path,output] = process.argv.slice(1);
-const {crc32,sendNativeBin,MAX_BIN} = await import(pathToFileURL(mod));
+const [mod,path,output,statusFile] = process.argv.slice(1);
+const api=await import(pathToFileURL(mod));
+const {crc32,MAX_BIN}=api;
 if (!fs.existsSync(path)) {
   const data=new Uint8Array(MAX_BIN).fill(0xaa), head=new DataView(data.buffer);
   data[6]=0;
@@ -30,11 +31,39 @@ if (!fs.existsSync(path)) {
   head.setUint32(data.length-4,crc32(data.subarray(0,-4)),false);
   fs.writeFileSync(path,data);
 }
-const frames=[];
-await sendNativeBin({connected:()=>true, barrier:async()=>{},
-  write:async f=>frames.push(Buffer.of(f.length),Buffer.from(f))},
-  new Uint8Array(fs.readFileSync(path)));
-fs.writeFileSync(output,Buffer.concat(frames));
+const bytes = new Uint8Array(fs.readFileSync(path));
+const {blocks}=api.inspectBin(bytes);
+const grouped = output.includes('grouped');
+if (!statusFile) {
+  const frames=[Buffer.of(2),api.START];
+  let seq=0;
+  for(let i=0;i<blocks;) {
+    const n = grouped ? Math.min(i===0?2:14,blocks-i) : 1;
+    const f = grouped ? api.buildGroup(bytes,i,n,1,++seq%255+1) : api.buildDataFrame(bytes,i);
+    frames.push(Buffer.of(f.length),f);i+=n;
+  }
+  frames.push(Buffer.of(6),api.buildEndFrame(blocks));
+  fs.writeFileSync(output,Buffer.concat(frames));
+} else {
+  const statuses=fs.readFileSync(statusFile), expected=fs.readFileSync(output);
+  let pos=0,seq=0,token=0;
+  const write=async f=>{
+    if(expected[pos++]!==f.length || !expected.subarray(pos,pos+f.length).equals(f)) throw Error('ATT mismatch');
+    pos+=f.length;seq++;
+  };
+  const io={connected:()=>true,write,readStatus:async (label,makeGroup)=>{
+    if(makeGroup)await write(makeGroup(++token%255+1));
+    const raw=statuses.subarray(seq*20,seq*20+20);
+    if(raw[2]===0x4e)return api.parseOtaNotification(new DataView(raw.buffer,raw.byteOffset,20),token%255+1,3);
+    const state=api.parseOtaStatus(raw);
+    if(!grouped) state.version=2;
+    return state;
+  }};
+  const staged=await api.sendNativeBin(io,bytes);
+  if(staged.blocks!==blocks || pos!==expected.length-7) throw Error('unexpected END during staging');
+  await api.commitNativeBin(io,staged);
+  if(pos!==expected.length || (await io.readStatus()).phase!==api.OTA_PHASE.verifying) throw Error('END not accepted');
+}
 '''
 
 with tempfile.TemporaryDirectory(prefix='bowtz-native-flow-') as tmp:
@@ -51,7 +80,7 @@ void epd_ota_recovery_display(void);
 void epd_ota_display(uint32_t,uint32_t,uint8_t,uint8_t);
 void epd_ota_display_text(uint32_t,uint32_t,uint8_t,const char *);
 ''')
-    (stage / 'tl_common.h').write_text('#include <stdint.h>\n#define RAM\n#define _attribute_ram_code_\n')
+    (stage / 'tl_common.h').write_text('#include <stdint.h>\n#define CLOCK_16M_SYS_TIMER_CLK_1MS 16000u\n#define RAM\n#define _attribute_ram_code_\n')
     (stage / 'main.h').write_text('''#include <stdint.h>
 #include "epd.h"
 #define CLOCK_16M_SYS_TIMER_CLK_1MS 16000u
@@ -77,6 +106,9 @@ void bls_ota_registerResultIndicateCb(ota_resIndicateCb_t);
 ''')
     (stage / 'stack/ble/ble.h').write_text('void bls_pm_setSuspendMask(unsigned);\nuint32_t clock_time(void);\n')
     (stage / 'ble.h').write_text('void ble_set_connection_speed(uint16_t);\n')
+    att = (src/'app_att.c').read_text(encoding='utf8')
+    start = att.index('uint8_t bowtz_ota_notify_status(')
+    (stage/'ota_notify.inc').write_text(att[start:att.index('\n}', start)+2])
     exe = stage / 'ota-flow.exe'
     subprocess.run([gcc, '-O2', '-std=c99', '-Wall', '-Wextra', '-Werror', '-I', stage,
                     '-I', common / 'protocol', '-I', common / 'epd',
@@ -84,13 +116,27 @@ void bls_ota_registerResultIndicateCb(ota_resIndicateCb_t);
                     stage / 'inktag_ota_progress.c', common / 'protocol/inktag_protocol_core.c',
                     '-o', exe], check=True)
     paths = [stage / 'capacity-test.bin']
-    release = bowtz / 'release/v5.3.7/BOWTZ_InkTag_v5.3.7.bin'
-    if release.is_file():
-        paths.append(release)
+    for version in ('5.3.8', '5.3.9'):
+        release = bowtz / f'release/v{version}/BOWTZ_InkTag_v{version}.bin'
+        if release.is_file():
+            paths.append(release)
+            custom = stage / f'{version}-custom.bin'
+            subprocess.run([node, '--input-type=module', '-e',
+                "import fs from 'node:fs';import {pathToFileURL} from 'node:url';"
+                "const [mod,src,dst]=process.argv.slice(1);const api=await import(pathToFileURL(mod));"
+                "fs.writeFileSync(dst,api.customizeBinName(new Uint8Array(fs.readFileSync(src)),'D4E5F6'));",
+                bowtz / 'ota_uploader/protocol.mjs', release, custom], check=True)
+            paths.append(custom)
     for path in paths:
-        frames = stage / 'att.bin'
-        subprocess.run([node, '--input-type=module', '-e', emit,
-                        bowtz / 'ota_uploader/protocol.mjs', path, frames], check=True)
-        for bank in ['0', '0x40000']:
-            for crc_error in ['0', '1']:
-                subprocess.run([exe, path, frames, bank, crc_error], check=True)
+        for mode in ('legacy','grouped'):
+            frames = stage / f'{mode}.bin'
+            subprocess.run([node, '--input-type=module', '-e', emit,
+                            bowtz / 'ota_uploader/protocol.mjs', path, frames], check=True)
+            for bank in ['0', '0x40000']:
+                for crc_error in ['0', '1', '2', '3']:
+                    acks = stage / 'acks.bin'
+                    subprocess.run([exe, path, frames, bank, crc_error, acks], check=True)
+                    if crc_error == '0':
+                        subprocess.run([node, '--input-type=module', '-e', emit,
+                                        bowtz / 'ota_uploader/protocol.mjs', path, frames, acks], check=True)
+                        print('JS staged/commit with C receiver ACK replay:', mode, path.name, bank, 'PASS')

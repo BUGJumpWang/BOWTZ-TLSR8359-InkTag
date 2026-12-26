@@ -293,12 +293,28 @@ static void epd_ota_display_internal(uint32_t received_bytes,uint32_t total_byte
     if (total_known && total_bytes) {
         percent=(uint8_t)((received_bytes*100u)/total_bytes);
         if (percent>100u) percent=100u;
-        if (!failed && percent==100u) percent=99u;
+        if (!failed && !m_ota_message && percent==100u) percent=99u;
         if (now_received>total_bytes) now_received=total_bytes;
     } else total_known=0u;
     partial=(uint8_t)(m_frame_valid && m_frame_page==EPD_FRAME_OTA &&
         m_frame_generation==EPD_420_generation &&
-        m_partial_count<REF_CLOCK_FULL_EVERY-1u);
+        (m_ota_message ? m_partial_count<6u : m_partial_count<REF_CLOCK_FULL_EVERY-1u));
+#if BOWTZ_CLOCK_PARTIAL_REFRESH
+    if (partial && m_ota_message) {
+        memset(epd_buffer,0xff,EPD_PLANE_SIZE);
+        EPD_420_write_plane(0x26u,epd_buffer,EPD_PLANE_SIZE);
+        epd_render_frame(0u,EPD_FRAME_OTA,m_frame_unix,&current,m_frame_week_start,
+                         percent,now_received,total_bytes,total_known,failed);
+        EPD_420_write_plane(0x24u,epd_buffer,296u*EPD_LINE_BYTES);
+        EPD_420_clock_partial_start();
+        m_clock_partial_started=clock_time();
+        m_partial_pending=2u;
+        ++m_partial_count;
+        epd_commit_frame(EPD_FRAME_OTA,m_frame_unix,&current,m_frame_week_start,
+                         percent,now_received,total_bytes,total_known,failed);
+        return;
+    }
+#endif
     if (!partial) EPD_420_init();
     if (partial && epd_write_partial_frame(m_frame_page,m_frame_unix,&m_frame_reading,
             m_frame_week_start,m_ota_percent,m_ota_received,m_ota_total,

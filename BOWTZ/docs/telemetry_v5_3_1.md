@@ -1,14 +1,14 @@
 # BOWTZ InkTag v5.3.1：电压、电量与芯片温度
 
-当前固件版本为 v5.3.22：时钟、日历、OTA 页用同一缓存绘制芯片温度与供电电压；局刷每五次后强制一次三色全刷，减轻 HINK 实屏红字渐淡。底栏设备名增大，IKT/INKTAG 标识加粗，INKTAG 框改为直角矩形。InkTag 上传的静态图片和设备信息页不叠加遥测。主机套件通过，墨水屏仍需实机复测。其余遥测换算和 BLE 字段说明适用。
+当前正式版 v5.3.9 在时钟、日历和设备信息页显示供电电压，OTA 页面同时显示芯片温度和电压。静态上传图片不叠加遥测。下文早期版本的实验记录保留作历史参考。
 
-本版在 v5.3 中文时钟/日历界面上加入 TLSR8359 ADC 采样和 BLE 遥测。两个固件都已使用本工程 Windows TC32 编译器实际编译、链接并通过 BIN 启动头、OTA 尺寸与 CRC32 检查。尚未烧录实体价签，也没有做万用表或温度校准。
+电压测量反映芯片供电轨，芯片温度不是环境温度。
 
 ## 当前文件与构建
 
-当前源码和发布信息位于 `BOWTZ/release/v5.3.8/`。源码仓库保留 README、manifest、测试结果和 C 绘图预览；BIN/ELF/构建日志由 `.gitignore` 排除，发布时应作为 GitHub Release 资产单独上传。
+当前源码和发布信息位于 `BOWTZ/release/v5.3.9/`。源码仓库保留 README、manifest、测试结果和 C 绘图预览；BIN/ELF/构建日志由 `.gitignore` 排除，发布时应作为 GitHub Release 资产单独上传。
 
-从有权取得的 Telink SDK 环境中，在 Windows 运行 `BOWTZ/BUILD_WINDOWS.bat`；本机已有 TC32 依赖时可运行 `python BOWTZ/tools/build_reference_ui.py` 重新构建两变体。默认最后构建全刷版，活动文件 `BOWTZ/tlsr8359/firmware/BOWTZ_ESL.bin` 为推荐全刷版。局刷仍是实验，不能根据主机模拟宣称实物支持。
+使用有权使用的 Telink SDK 环境，在 Windows 运行 `BOWTZ/BUILD_WINDOWS.bat`；已有 TC32 依赖时运行 `python BOWTZ/tools/build_reference_ui.py` 生成正式版完整 BIN。
 
 本机开发备份存放于 Git 忽略的 `.local/backups/`，不随公开源码提交。
 
@@ -73,7 +73,7 @@ MCU 温度字段已经用公开 InkTag CLI 的 `temperature_sources.py` 解码�
 
 标准 GATT 电量服务 `0x180F / 0x2A19` 更新缓存百分比。温度服务 `0x181A` 的特征修正为 `0x2A6E`，内容为小端 signed int16、0.01℃；原来的 `0x2A1F` 与双字节数据格式不匹配。值变化且已连接、订阅对应 CCC 时才发通知，未订阅时读取仍返回最新缓存。温度不可用值为 `0x8000`，电量未知为 `0xFF`。升级后如客户端缓存过旧 GATT 特征，重新发现服务再读取温度。
 
-GAP 名称、InkTag 服务 UUID 和广播厂家识别标记保持兼容。固件版本特征和设备信息版本均为 5.3.1。
+GAP 名称、InkTag 服务 UUID 和广播厂家识别标记保持兼容。固件版本特征和设备信息版本均为 5.3.9。
 
 ## 验证
 

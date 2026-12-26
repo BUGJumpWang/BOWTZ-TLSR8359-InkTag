@@ -5,7 +5,7 @@ import argparse,datetime as dt,hashlib,json,os,shutil,struct,subprocess,sys
 from check_telink_ota_bin import validate
 BOWTZ=Path(__file__).resolve().parents[1]
 FW=BOWTZ/'tlsr8359/firmware'
-VERSION='5.3.8'
+VERSION='5.3.9'
 RELEASE=BOWTZ/('release/v'+VERSION)
 
 def main():
@@ -16,6 +16,9 @@ def main():
     if os.name!='nt':raise SystemExit('This entry point uses Windows TC32 tools; see BUILD_WINDOWS.bat and BOWTZ_TELINK_SDK_ROOT.')
     if not (FW/'makeit.exe').is_file() or not (FW/'tc32_windows/bin/tc32-elf-gcc.exe').is_file():
         raise SystemExit('Local TC32 dependencies are missing. From a licensed Telink SDK copy set BOWTZ_TELINK_SDK_ROOT and run BOWTZ/BUILD_WINDOWS.bat first.')
+    defines = (FW/'src/main.h').read_text(encoding='utf-8').splitlines()
+    version = '.'.join(next(line.split()[2] for line in defines if line.startswith('#define FW_VERSION_'+part+' ')) for part in ('MAJOR','MINOR','PATCH'))
+    if version != VERSION: raise SystemExit('Firmware and release version mismatch: '+version+' / '+VERSION)
     RELEASE.mkdir(parents=True,exist_ok=True)
     env=os.environ.copy()
     env['PATH']=str(Path(sys.executable).parent)+os.pathsep+str(FW/'tc32_windows/bin')+os.pathsep+env['PATH']
@@ -40,7 +43,8 @@ def main():
         total,declared=validate(FW/'BOWTZ_ESL.bin')
         binary=RELEASE/(stem+'.bin');shutil.copy2(FW/'BOWTZ_ESL.bin',binary)
         data=binary.read_bytes()
-        size=subprocess.run([str(FW/'tc32_windows/bin/tc32-elf-size.exe'),str(FW/'out/BOWTZ_ESL.elf')],env=env,capture_output=True,text=True,check=True).stdout.strip()
+        if data.count(b'BNM2------')!=1: raise SystemExit('Missing or duplicate BLE name marker')
+        size=subprocess.run([str(FW/'tc32_windows/bin/tc32-elf-size.exe'),str(FW/'out/BOWTZ_ESL.elf')],env=env,capture_output=True,text=True,check=True).stdout.strip().replace(str(FW/'out/BOWTZ_ESL.elf'),'BOWTZ_ESL.elf')
         entry={'file':binary.name,'variant':label,'partial_refresh':bool(partial),'bytes':total,'header_bytes':declared,'sha256':hashlib.sha256(data).hexdigest(),'crc32':'%08X'%struct.unpack('>I',data[-4:])[0],'elf_size':size,'startup_header_valid':True,'crc_valid':True}
         results.append(entry);print(json.dumps(entry,ensure_ascii=False,indent=2),flush=True)
     manifest = {
@@ -48,7 +52,9 @@ def main():
         'timekeeping': {'clock_time_hz': 16000000, 'factory_trim_ticks_per_second': 0, 'set_time_resets_tick_phase': True, 'handler_catches_up_elapsed_whole_seconds': True},
         'target': 'TLSR8359 / HINK-E042A31-A1 / 400x300 BWR',
         'built_at': dt.datetime.now().astimezone().isoformat(),
+        'channel': 'stable',
         'hardware_tested': False,
+        'validation_scope': 'HINK hardware confirmed on the equivalent pre-release build; release BIN verified by build and host tests.',
         'recommended': 'BOWTZ_InkTag_v' + VERSION + '.bin',
         'telemetry_display': {
             'voltage_pages': ['clock', 'calendar', 'device_info', 'ota'],
@@ -94,7 +100,7 @@ def main():
             'restore_scope': 'CS/RESET output direction and high idle level before the next EPD command',
             'static_direct_image_and_clear_hold': True,
             'host_gpio_loss_regression': True,
-            'physical_hink_verified': False,
+            'physical_hink_verified': True,
         },
         'ble_first_hello': {
             'stale_disconnect_rx_race_reset_on_connect': True,
@@ -105,6 +111,15 @@ def main():
         },
         'wzbz_webui_prototype_enabled': False,
         'native_ota_cap_bytes': 192 * 1024,
+        'native_ota_display': {'font': 'Noto Sans SC Bold 22 px', 'progress': 'additive five-segment monochrome'},
+        'ble_name_suffix_override': {
+            'format': 'IKT_TL_ plus six uppercase hexadecimal ASCII characters',
+            'firmware_bin_marker': 'BNM2------; explicit six hex digits override older settings',
+            'online_override_binding': 'running image CRC32',
+            'persisted_settings_address': '0x78160',
+            'storage_crc16': True,
+            'default_suffix': 'valid saved ID or last three public MAC bytes',
+        },
         'recovery_ota': {
             'enabled_in_normal_firmware': True,
             'recovery_name_suffix': '_OTA',
@@ -119,17 +134,18 @@ def main():
             'publisher_signature_verification': False,
             'webui_ota_zip_generated': False,
             'running_image_crc32_readback': True,
+            'ota_status_readback': 'BZO3: MTU-aware grouped transfers, one outstanding group, correlated receipts, 180s inactivity timeout',
             'webui_recovery_gatt_implemented': False,
             'webui_ota_hardware_verified': False,
             'webui_source_in_checkout': False,
-            'browser_reconnect_verified': False,
+            'browser_reconnect_verified': True,
             'physical_handoff_verified': False,
         },
         'variants': results,
     }
     (RELEASE/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     sums=''.join(x['sha256']+'  '+x['file']+'\n' for x in results)
-    (RELEASE/'SHA256SUMS.txt').write_text(sums,encoding='ascii')
+    (RELEASE/'SHA256SUMS.txt').write_bytes(sums.encode('ascii'))
     print('Checked firmware written to',RELEASE)
     return 0
 if __name__=='__main__':raise SystemExit(main())

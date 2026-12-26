@@ -7,7 +7,7 @@
     "handler_catches_up_elapsed_whole_seconds": true
   },
   "target": "TLSR8359 / HINK-E042A31-A1 / 400x300 BWR",
-  "built_at": "2026-12-26T00:02:09.302309+08:00",
+  "built_at": "2026-12-26T09:53:53.915578+08:00",
   "hardware_tested": false,
   "recommended": "BOWTZ_InkTag_v5.3.8.bin",
   "telemetry_display": {
@@ -99,6 +99,13 @@
   },
   "wzbz_webui_prototype_enabled": false,
   "native_ota_cap_bytes": 196608,
+  "ble_name_suffix_override": {
+    "format": "IKT_TL_ plus six uppercase hexadecimal ASCII characters",
+    "firmware_bin_marker": "BNM1 plus six ASCII characters; BIN CRC32 is recomputed by the uploader",
+    "persisted_settings_address": "0x78160",
+    "storage_crc16": true,
+    "default_suffix": "last three public MAC bytes"
+  },
   "recovery_ota": {
     "enabled_in_normal_firmware": true,
     "recovery_name_suffix": "_OTA",
@@ -124,11 +131,11 @@
       "file": "BOWTZ_InkTag_v5.3.8.bin",
       "variant": "official",
       "partial_refresh": true,
-      "bytes": 106084,
-      "header_bytes": 106080,
-      "sha256": "5848af5370fc32963b53e4e53b501703d6eeb0a804c78e15ae2cb12134ae7d68",
-      "crc32": "52317D57",
-      "elf_size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  84716\t   5236\t  17177\t 107129\t  1a279\tE:\\BOWTZ_InkTag_v5_2\\BOWTZ\\tlsr8359\\firmware\\out\\BOWTZ_ESL.elf",
+      "bytes": 106868,
+      "header_bytes": 106864,
+      "sha256": "ce9ea8dd271da4e18d2e2566ccbc3d36889ceaf1e175afdd383e5e8d3cd71b83",
+      "crc32": "ACB15821",
+      "elf_size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n  85500\t   5252\t  17177\t 107929\t  1a599\tE:\\BOWTZ_InkTag_v5_2\\BOWTZ\\tlsr8359\\firmware\\out\\BOWTZ_ESL.elf",
       "startup_header_valid": true,
       "crc_valid": true
     }

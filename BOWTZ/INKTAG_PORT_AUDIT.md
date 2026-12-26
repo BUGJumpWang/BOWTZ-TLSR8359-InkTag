@@ -1,6 +1,6 @@
 # BOWTZ / InkTag App V2 port audit (v5.3.6)
 
-Historical source/hardware audit for the public InkTag App V2 port. The current build/test state is in [`porting/PORT_STATUS.md`](porting/PORT_STATUS.md); current release details are in [`release/v5.3.8/README_CN.md`](release/v5.3.8/README_CN.md).
+Historical source/hardware audit for the public InkTag App V2 port. The current build/test state is in [`porting/PORT_STATUS.md`](porting/PORT_STATUS.md); current release details are in [`release/v5.3.9/README_CN.md`](release/v5.3.9/README_CN.md).
 
 ## Target board
 

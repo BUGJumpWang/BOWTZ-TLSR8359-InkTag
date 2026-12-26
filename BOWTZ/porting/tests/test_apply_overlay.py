@@ -12,6 +12,7 @@ assert module.COPY_MAP["flash.h"] == "flash.h"
 assert module.COPY_MAP["time.c"] == "time.c"
 assert module.COPY_MAP["inktag_ota_progress.c"] == "inktag_ota_progress.c"
 assert module.COPY_MAP["inktag_ota_ui.c"] == "inktag_ota_ui.c"
+assert module.COPY_MAP["ota_ui_font.h"] == "ota_ui_font.h"
 for wzbz_source in ("wzbz_compat.c", "wzbz_legacy_ota.c", "wzbz_storage.c", "wzbz_scene_ui.c"):
     assert module.COPY_MAP[wzbz_source] == wzbz_source
 
@@ -214,8 +215,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "my_Attributes[3].attrLen=inktag_device_name_length;" in att_first
     assert "INKTAG_DEVICE_NAME_MAX_BYTES - 1u" in att_first
     assert "inktag_ota_ui_write" in att_first
-    assert "&inktag_ota_ui_write" in att_first and "&otaRead" in att_first
+    assert "&inktag_ota_ui_write" in att_first and "&bowtz_ota_read" in att_first and "inktag_ota_ui_status(my_OtaData)" in att_first
     assert "TELINK_OTA_UUID_SERVICE" in att_first
+    assert att_first.count("uint8_t bowtz_ota_notify_status(")==1
     assert "CHAR_PROP_WRITE_WITHOUT_RSP" in att_first
     # Primary Service attribute type is the 16-bit 0x2800 UUID, while its value is 128-bit.
     assert "{6,ATT_PERMISSIONS_READ,2,16,(u8*)(&my_primaryServiceUUID)" in att_first
@@ -287,6 +289,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "bowtz_ble_identity_store(mac_public)" in ble_first
     assert "blc_initMacAddress(CFG_ADR_MAC" not in ble_first
     assert "mac_public[2]>>4" in ble_first
+    assert ble_first.count('BNM2------')==1
+    assert 'bowtz_ble_resolve_suffix(inktag_device_name_plain+7u,bowtz_ble_name_suffix_marker);' in ble_first
+    assert 'bowtz_ble_apply_suffix(' in ble_first
     assert "memcpy(advertising_data+5u,inktag_device_name_plain,inktag_device_name_length);" in ble_first
     assert 'memcpy(inktag_device_name_plain+13u,"_OTA",4u);' in ble_first
     assert "bls_ll_setAdvData((uint8_t *)advertising_data," in ble_first

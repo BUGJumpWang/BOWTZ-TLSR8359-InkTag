@@ -9,6 +9,8 @@ typedef struct {
     uint8_t active;
 } inktag_ota_ui_progress_t;
 
+void inktag_ota_ui_status(uint8_t out[20]);
+uint8_t bowtz_ota_notify_status(uint8_t token);
 void inktag_ota_ui_begin(void);
 void inktag_ota_ui_recovery_start(void);
 void inktag_ota_ui_result(int result);

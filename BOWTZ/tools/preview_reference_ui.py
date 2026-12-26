@@ -25,5 +25,15 @@ def render(prefix):
         im.save(dest)
         im.resize((800,600),Image.Resampling.NEAREST).save(dest.with_stem(dest.stem+'_2x'))
         print(dest)
+    if Path(str(prefix)+'_ota_step_0.bin').is_file():
+        sheet=Image.new('RGB',(830,630),'#babbb5')
+        for index,step in enumerate((0,1,4,6)):
+            raw=Path(str(prefix)+f'_ota_step_{step}.bin').read_bytes()
+            ink=Image.frombytes('1',(400,300),raw)
+            frame=Image.new('RGB',ink.size,'#f5f4ee')
+            frame.paste('#101110',(0,0,400,300),ink)
+            sheet.paste(frame,(10+410*(index%2),10+310*(index//2)))
+        sheet.save(Path(str(prefix)+'_ota_sequence.png'))
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('prefix',type=Path);render(p.parse_args().prefix)

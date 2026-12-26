@@ -4,6 +4,7 @@
 #include "epd.h"
 #include "reference_ui.h"
 #include "reference_ui_font.h"
+#include "ota_ui_font.h"
 
 extern uint8_t inktag_device_name_plain[14];
 
@@ -259,7 +260,7 @@ void ref_ui_device_info_frame(uint8_t plane,const battery_reading_t *reading,
 
 static void ref_ui_transfer_frame(uint8_t recovery,uint8_t plane,uint8_t percent,
                                  uint32_t received_bytes,uint32_t total_bytes,
-                                 uint8_t total_known,uint8_t failed,const char *message,
+                                 uint8_t total_known,uint8_t failed,
                                  const battery_reading_t *reading)
 {
     char text[40];int16_t x,width;uint16_t fill;
@@ -275,7 +276,7 @@ static void ref_ui_transfer_frame(uint8_t recovery,uint8_t plane,uint8_t percent
     ref_ui_text(recovery?"INKTAG RECOVERY":"FIRMWARE UPDATE",x,22,16u,1u);
     if (recovery && !failed && !total_known)
         ref_ui_text("SELECT FULL FIRMWARE",40,105,12u,1u);
-    else ref_ui_text(message?message:failed?"UPDATE FAILED":total_known?"WRITING FIRMWARE":"PREPARING TRANSFER",40,105,12u,1u);
+    else ref_ui_text(failed?"UPDATE FAILED":total_known?"WRITING FIRMWARE":"PREPARING TRANSFER",40,105,12u,1u);
     ref_ui_rect(40,132,320,28,1u);
     ref_ui_rect(44,136,312,20,0u);
     fill=(uint16_t)(312u*(percent>100u?100u:percent)/100u);
@@ -293,21 +294,88 @@ void ref_ui_ota_frame(uint8_t plane,uint8_t percent,uint32_t received_bytes,
                       uint32_t total_bytes,uint8_t total_known,uint8_t failed,
                       const battery_reading_t *reading)
 {
-    ref_ui_transfer_frame(0u,plane,percent,received_bytes,total_bytes,total_known,failed,0,reading);
+    ref_ui_transfer_frame(0u,plane,percent,received_bytes,total_bytes,total_known,failed,reading);
+}
+
+static int16_t ota_text(const char *s,int16_t x,int16_t y)
+{
+    int16_t start=x;
+    while(*s){
+        uint16_t code=next_code(&s);
+        unsigned i;
+        for(i=0;i<sizeof(ota_glyphs)/sizeof(ota_glyphs[0]);++i){
+            const ref_glyph_t *g=ota_glyphs+i;
+            if(g->code==code){
+                if(y>=0){
+                    uint8_t row,col,stride=(uint8_t)((g->width+7u)/8u);
+                    const uint8_t *bits=ota_bitmap+g->offset;
+                    for(row=0;row<OTA_GLYPH_HEIGHT;row++,bits+=stride)
+                        for(col=0;col<g->width;col++)
+                            if(bits[col>>3]&(0x80u>>(col&7u))) ref_ui_pixel(x+col,y+row,1u);
+                }
+                x+=g->width+3;
+                break;
+            }
+        }
+    }
+    return x>start?(int16_t)(x-start-3):0;
+}
+
+static void ota_center(const char *text,int16_t center,int16_t y)
+{
+    ota_text(text,(int16_t)(center-ota_text(text,0,-1)/2),y);
+}
+
+static void ota_step(const char *label,int16_t y,uint8_t done)
+{
+    int16_t i;
+    ref_ui_rect(20,y,22,22,1u);
+    ref_ui_rect(22,y+2,18,18,0u);
+    if(done){
+        for(i=0;i<5;i++) ref_ui_rect(24+i,y+10+i,3,3,1u);
+        for(i=0;i<9;i++) ref_ui_rect(28+i,y+14-i,3,3,1u);
+    }
+    ota_text(label,56,y);
 }
 
 void ref_ui_ota_frame_text(uint8_t plane,uint8_t percent,uint32_t received_bytes,
                            uint32_t total_bytes,uint8_t total_known,const char *message,
                            const battery_reading_t *reading)
 {
-    ref_ui_transfer_frame(0u,plane,percent,received_bytes,total_bytes,total_known,0u,message,reading);
+    static const char *const marks[]={"20%","40%","60%","80%","100%"};
+    char text[40];
+    uint8_t i,ready,complete,failed;
+    uint32_t size=total_known?total_bytes:received_bytes;
+    if(plane) return;
+    failed=(uint8_t)(message && !strcmp(message,"UPDATE FAILED"));
+    complete=(uint8_t)(!failed && total_known && percent==100u);
+    ready=(uint8_t)(total_known || (!failed && received_bytes!=0u));
+    ota_text("INKTAG OTA",20,12);
+    ref_ui_telemetry_text(reading,text);
+    ota_text(text,(int16_t)(380-ota_text(text,0,-1)),12);
+    ref_ui_rect(20,44,360,2,1u);
+    ota_step("RECEIVING FIRMWARE",60,ready);
+    if(ready){
+        ota_step("READY TO WRITE",96,total_known);
+        sprintf(text,"%u KiB",(unsigned)((size+512u)/1024u));
+        ota_text(text,(int16_t)(380-ota_text(text,0,-1)),96);
+    }
+    if(total_known) ota_step("VERIFYING FIRMWARE",132,complete);
+    for(i=0;i<5u;i++){
+        int16_t x=(int16_t)(20+74*i);
+        ref_ui_rect(x,172,64,26,1u);
+        if(!total_known || percent<20u*(i+1u)) ref_ui_rect(x+2,174,60,22,0u);
+        ota_center(marks[i],x+32,208);
+    }
+    ref_ui_rect(20,244,360,2,1u);
+    if(complete || failed) ota_center(message,200,260);
 }
 
 void ref_ui_recovery_frame(uint8_t plane,uint8_t percent,uint32_t received_bytes,
                            uint32_t total_bytes,uint8_t total_known,uint8_t failed,
                            const battery_reading_t *reading)
 {
-    ref_ui_transfer_frame(1u,plane,percent,received_bytes,total_bytes,total_known,failed,0,reading);
+    ref_ui_transfer_frame(1u,plane,percent,received_bytes,total_bytes,total_known,failed,reading);
 }
 
 /* Local seven-segment artwork. Match the measured WZBZ glyph metrics and

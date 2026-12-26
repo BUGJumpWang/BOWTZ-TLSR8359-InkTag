@@ -6,10 +6,10 @@
 
 - `BOWTZ/tlsr8359/firmware/src/`：当前 TLSR8359 应用源码。
 - `BOWTZ/tlsr8359/firmware/static_src/`、`make/`、`makefile`、`project.mk`：启动、链接与构建描述。
-- `BOWTZ/porting/`：canonical App V2 适配、Flash 身份记录、渲染和协议源码、测试、资源生成脚本、上游共用协议。许可范围见仓库根 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)。
+- `BOWTZ/porting/`：canonical App V2 适配、Flash 身份记录、渲染和协议源码、测试、资源生成脚本、上游共用协议。协议和字体许可见各自目录。
 - `BOWTZ/tools/`、`BUILD_WINDOWS.bat`：构建、依赖引导、资源生成和 BIN 校验。
-- `BOWTZ/docs/`、`BOWTZ/ota_uploader/`：维护中的说明和配套 Web Bluetooth Legacy OTA 上传页。
-- `BOWTZ/release/v5.3.8/`：发布说明、JSON manifest、校验表、测试记录和真实 C 渲染预览。实际 BIN/ELF/构建日志由 `.gitignore` 排除，应作为 GitHub Release 资产发布。
+- `BOWTZ/docs/`、`BOWTZ/ota_uploader/`：维护中的说明和配套 BLE OTA / TTL 固件升级工具。
+- `BOWTZ/release/v5.3.9/`：发布说明、JSON manifest、校验表、测试记录和真实 C 渲染预览。实际 BIN/ELF/构建日志由 `.gitignore` 排除，应作为 GitHub Release 资产发布。
 
 旧 Nordic 样例工程 `BOWTZ/firmware/`、错误平台说明 `docs/hardware.md`、过期 v5.3.0–v5.3.5 release 文件夹和一次性历史报告已从公开工作树移除；开发期源码备份仍留在 Git 忽略的 `.local/backups/`，不会提交。
 
@@ -22,7 +22,7 @@
 ## 生成物
 
 - `tlsr8359/firmware/out/` 和根 BIN/ELF/列表被忽略。
-- `release/v5.3.8/*.bin`、`*.elf`、构建日志、SHA256SUMS 被忽略；manifest、README、测试结果和 PNG 预览保留。
+- `release/v5.3.9/*.bin`、`*.elf`、构建日志、SHA256SUMS 被忽略；manifest、README、测试结果和 PNG 预览保留。
 - `.local/`、Python bytecode、overlay 备份被忽略。
 
-当前目录已初始化为 Git `main` 分支；改动尚未暂存、提交或推送。工作树上有一个已配置的 Git remote，本次未向其执行任何操作。正式提交前请用 `git status --short --ignored` 复查路径，尤其确认 SDK/TC32 项保持 ignored；发布 `.bin` 应通过 GitHub Release 资产单独附加。
+发布时，完整 BIN 与 SHA256SUMS.txt 作为版本附件提供，不要提交受许可限制的 SDK 和工具链。

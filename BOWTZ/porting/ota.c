@@ -42,9 +42,7 @@ _attribute_ram_code_ void bowtz_ota_start_callback(void)
     ota_started = 1;
     if (m_recovery_active) inktag_ota_ui_recovery_start();
     else inktag_ota_ui_begin();
-    /* Hold the MCU awake and request a short connection interval during OTA. */
     bls_pm_setSuspendMask(SUSPEND_DISABLE);
-    ble_set_connection_speed(6);
 }
 
 _attribute_ram_code_ void bowtz_ota_result_callback(int result)

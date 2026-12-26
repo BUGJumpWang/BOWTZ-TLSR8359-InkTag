@@ -47,6 +47,7 @@ COPY_MAP = {
     "epd.h": "epd.h",
     "epd_uc8176.c": "epd_uc8176.c",
     "reference_ui_font.h": "reference_ui_font.h",
+    "ota_ui_font.h": "ota_ui_font.h",
     "reference_calendar.h": "reference_calendar.h",
     "reference_calendar.c": "reference_calendar.c",
     "reference_calendar_data.h": "reference_calendar_data.h",
@@ -440,7 +441,7 @@ def patch_native_ota_att(text: str) -> str:
             )
             text = text[:start] + native_value + text[end + len("//// RxTx attribute values"): ]
 
-    if "&inktag_ota_ui_write, &otaRead" not in text:
+    if "&inktag_ota_ui_write" not in text:
         table_start = text.find("static const attribute_t my_Attributes[]")
         if table_start < 0: table_start=text.find("static attribute_t my_Attributes[]")
         table_end = text.find("\n};", table_start)
@@ -462,7 +463,26 @@ def patch_native_ota_att(text: str) -> str:
             "    {0,ATT_PERMISSIONS_RDWR,2,sizeof(my_OtaCCC),(u8*)(&clientCharacterCfgUUID),(u8*)(my_OtaCCC),0},\n"
         )
         text = text[:start] + native_rows + text[end:]
-    text = re.sub(r"&otaWrite\s*,\s*&otaRead", "&inktag_ota_ui_write, &otaRead", text)
+    text = re.sub(r"&(?:otaWrite|inktag_ota_ui_write)\s*,\s*&otaRead", "&inktag_ota_ui_write, &bowtz_ota_read", text)
+    if "static int bowtz_ota_read(" not in text:
+        anchor = "static u8 my_OtaData[20] = {0};"
+        text = text.replace(anchor, anchor + "\n" + """static int bowtz_ota_read(void *packet)
+{
+    inktag_ota_ui_status(my_OtaData);
+    return otaRead(packet);
+}""", 1)
+    if "uint8_t bowtz_ota_notify_status(" not in text:
+        anchor = "static u8 my_OtaCCC[2] = {0, 0};"
+        if anchor not in text:
+            raise RuntimeError("app_att.c missing native OTA CCC")
+        text = text.replace(anchor, anchor + "\n" + """uint8_t bowtz_ota_notify_status(uint8_t token)
+{
+    uint8_t status[20];
+    if(!(my_OtaCCC[0]&1u)) return 0u;
+    inktag_ota_ui_status(status);
+    status[2]='N';status[3]=token;
+    return (uint8_t)(bls_att_pushNotifyData(OTA_CMD_OUT_DP_H,status,sizeof(status))==BLE_SUCCESS);
+}""", 1)
     return text
 
 
@@ -712,6 +732,7 @@ def patch_ble(path: Path, dry_run: bool) -> None:
             raise RuntimeError("ble.c include anchor #include \"flash.h\" not found")
         text = text.replace(anchor, anchor + '\n#include "inktag_telink_ble.h"', 1)
 
+    text = re.sub(r"(?m)^const uint8_t bowtz_ble_name_suffix_marker.*\n", "", text)
     name_pattern = re.compile(r"(?m)^RAM uint8_t inktag_device_name_plain\[(?:14|INKTAG_DEVICE_NAME_MAX_BYTES)\][^\n]*$")
     name_match = name_pattern.search(text)
     array_start = name_match.start() if name_match else text.find("RAM uint8_t ble_name[] =")
@@ -719,10 +740,25 @@ def patch_ble(path: Path, dry_run: bool) -> None:
     array_end = text.find(array_end_marker, array_start)
     if array_start < 0 or array_end < 0:
         raise RuntimeError("ble.c BLE advertising arrays not found")
-    arrays = r'''RAM uint8_t inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES] = "IKT_TL_000000";
+    arrays = r'''const uint8_t bowtz_ble_name_suffix_marker[10] = "BNM2------";
+RAM uint8_t inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES] = "IKT_TL_000000";
 RAM uint8_t inktag_device_name_length=13u;
 RAM uint8_t ble_name[20];
 RAM uint8_t advertising_data[28];
+
+uint8_t bowtz_ble_apply_suffix(const uint8_t suffix[6])
+{
+    uint8_t data[sizeof(advertising_data)];
+    uint8_t length=(uint8_t)(11u+inktag_device_name_length);
+    memcpy(data,advertising_data,length);
+    memcpy(data+12u,suffix,6u);
+    if(bls_ll_setAdvData(data,length)!=BLE_SUCCESS) return 0u;
+    memcpy(advertising_data,data,length);
+    memcpy(ble_name+9u,suffix,6u);
+    memcpy(inktag_device_name_plain+7u,suffix,6u);
+    return 1u;
+}
+
 RAM uint8_t inktag_scan_rsp[] = {
     17, 0x07,
     0xec,0x5a,0x67,0x1c,0xc1,0xb6,0x46,0xfb,0x8d,0x91,0x28,0xd8,0x01,0x00,0x75,0x62
@@ -877,6 +913,7 @@ RAM uint8_t inktag_scan_rsp[] = {
     inktag_device_name_plain[10]=hex_ascii[mac_public[1]&0x0fu];
     inktag_device_name_plain[11]=hex_ascii[mac_public[0]>>4];
     inktag_device_name_plain[12]=hex_ascii[mac_public[0]&0x0fu];
+    bowtz_ble_resolve_suffix(inktag_device_name_plain+7u,bowtz_ble_name_suffix_marker);
     inktag_device_name_length=13u;
     memset(inktag_device_name_plain+13u,0,INKTAG_DEVICE_NAME_MAX_BYTES-13u);
     if (bowtz_ota_recovery_active()) {

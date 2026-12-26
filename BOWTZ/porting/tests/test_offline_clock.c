@@ -23,6 +23,9 @@ unsigned bls_att_pushNotifyData(uint16_t h,uint8_t *data,int len)
     return BLE_SUCCESS;
 }
 void init_flash(void) {}
+uint8_t bowtz_ble_name_suffix_load(uint8_t suffix[6]) {(void)suffix;return 0;}
+uint8_t bowtz_ble_name_suffix_store(const uint8_t suffix[6]) {(void)suffix;return 0;}
+uint8_t bowtz_ble_apply_suffix(const uint8_t suffix[6]) {(void)suffix;return 0;}
 void init_ble(void) {}
 void save_settings_to_flash(void) {}
 void ble_update_telemetry(void) {}

@@ -36,6 +36,41 @@ static void dump(const char *prefix,const char *suffix,const uint8_t *data)
     f=fopen(name,"wb");assert(f);assert(fwrite(data,1,EPD_PLANE_SIZE,f)==EPD_PLANE_SIZE);fclose(f);
 }
 
+static void check_ota_sequence(const char *prefix,const battery_reading_t *reading)
+{
+    const uint32_t total=111532u;
+    unsigned i,step;
+    memset(black,0,sizeof(black));
+    for(step=0;step<7u;step++){
+        const char *message=step==0u?"RECEIVING FIRMWARE":step==1u?"READY TO WRITE":
+                            step==6u?"OTA Complete. Resetting.":"VERIFYING FIRMWARE";
+        uint8_t percent=step<2u?0u:(uint8_t)(20u*(step-1u));
+        uint32_t received=step==0u?0u:step==1u?total:(total*percent+99u)/100u;
+        unsigned changed=0u;
+        memset(epd_buffer,0,sizeof(epd_buffer));
+        ref_ui_ota_frame_text(1u,percent,received,step>1u?total:0u,step>1u,message,reading);
+        for(i=0;i<EPD_PLANE_SIZE;i++) assert(!epd_buffer[i]);
+        ref_ui_ota_frame_text(0u,percent,received,step>1u?total:0u,step>1u,message,reading);
+        for(i=0;i<EPD_PLANE_SIZE;i++){
+            assert(!(black[i]&~epd_buffer[i]));
+            if(black[i]!=epd_buffer[i]){
+                changed++;
+                if(step>=3u && step<=5u) assert(i/50u>=174u && i/50u<196u);
+            }
+        }
+        assert(changed>0u);
+        for(i=0;i<5u;i++){
+            unsigned x=52u+74u*i;
+            assert(!!(epd_buffer[184u*50u+x/8u]&(0x80u>>(x%8u)))==(percent>=20u*(i+1u)));
+        }
+        memcpy(black,epd_buffer,sizeof(black));
+        if(prefix){
+            char suffix[32];sprintf(suffix,"ota_step_%u",step);
+            dump(prefix,suffix,black);
+        }
+    }
+}
+
 int main(int argc,char **argv)
 {
     ref_date_t d;uint32_t days,t;uint16_t remaining;const char *term;char text[32];
@@ -131,6 +166,7 @@ int main(int argc,char **argv)
     memset(epd_buffer,0,sizeof(epd_buffer));ref_ui_device_info_frame(1u,&reading,demo_mac,demo_fw_version);memcpy(red,epd_buffer,EPD_PLANE_SIZE);
     for (i=0u;i<EPD_PLANE_SIZE;++i) assert(!(black[i]&red[i]));
     if (argc>=2) {char prefix[512];sprintf(prefix,"%s_device_info",argv[1]);dump(prefix,"black",black);dump(prefix,"red",red);}
+    check_ota_sequence(argc>=2?argv[1]:NULL,&reading);
     puts("Reference UI: dates, lunar text, holidays, square logo, footer, voltage-only headers and OTA telemetry: PASS");
     return 0;
 }

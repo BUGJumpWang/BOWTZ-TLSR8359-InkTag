@@ -43,6 +43,7 @@ void EPD_420_refresh_start(void);
 #define INKTAG_TELINK_TRANSFER_BYTES (EPD_PLANE_SIZE * 2u)
 #define INKTAG_TELINK_BOARD_NAME "BOWTZ"
 #define INKTAG_TELINK_BOARD_NAME_LEN 5u
+#define BOWTZ_CMD_SET_BLE_SUFFIX 0x7au
 #define INKTAG_TELINK_FW_VERSION (((uint32_t)FW_VERSION_MAJOR << 16) | ((uint32_t)FW_VERSION_MINOR << 8) | FW_VERSION_PATCH)
 #define INKTAG_HELLO_TTL_TICKS (3000u * CLOCK_16M_SYS_TIMER_CLK_1MS)
 #define INKTAG_HELLO_RETRY_TICKS (20u * CLOCK_16M_SYS_TIMER_CLK_1MS)
@@ -285,6 +286,7 @@ static uint32_t inktag_capabilities(void)
            INKTAG_CAPABILITY_TEST |
            INKTAG_CAPABILITY_TELEMETRY |
            INKTAG_CAPABILITY_INDICATOR |
+           INKTAG_CAPABILITY_DEVICE_NAME |
            INKTAG_CAPABILITY_OTA_RECOVERY;
 }
 
@@ -306,7 +308,7 @@ static void inktag_send_capabilities(uint8_t opcode, uint8_t transaction_id)
     inktag_write_u16_le(&payload[7], actions);
     inktag_write_u16_le(&payload[9], INKTAG_TELINK_MAX_PACKET);
     inktag_write_u16_le(&payload[11], INKTAG_TELINK_MAX_PACKET - 7u);
-    payload[13] = 0u; /* device GAP name is hardware-derived and not editable */
+    payload[13] = 1u; /* BOWTZ accepts a six-hex-digit GAP name suffix */
     payload[14] = 0u; /* no device label backend yet */
     /* No reading-rotation transform is implemented in the BOWTZ data path. */
     inktag_write_u32_le(&payload[INKTAG_CAPABILITIES_EXTENSION_OFFSET], 0u);
@@ -903,6 +905,20 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         if (request.payload_length != 0u) inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
         else inktag_send_transfer_status(request.opcode, request.transaction_id);
         break;
+    case BOWTZ_CMD_SET_BLE_SUFFIX: {
+        uint8_t i,valid=1u;
+        if(request.payload_length!=6u) valid=0u;
+        for(i=0u;i<6u&&valid;++i)
+            if(!((request.payload[i]>='0'&&request.payload[i]<='9')||
+                 (request.payload[i]>='A'&&request.payload[i]<='F'))) valid=0u;
+        if(!valid) inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_INVALID_REQUEST);
+        else if(!bowtz_ble_name_suffix_store(request.payload))
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_PERSISTENCE_ERROR);
+        else if(!bowtz_ble_apply_suffix(request.payload))
+            inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_IO_ERROR);
+        else inktag_reply(request.opcode,request.transaction_id,INKTAG_STATUS_OK,request.payload,6u);
+        break;
+    }
     case INKTAG_CMD_GET_INDICATOR_CONFIG: {
         uint8_t indicator[2] = {1u, m_indicator_policy};
         if (request.payload_length != 0u)

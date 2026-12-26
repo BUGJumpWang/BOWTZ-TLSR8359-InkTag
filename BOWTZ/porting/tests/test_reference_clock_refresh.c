@@ -408,6 +408,21 @@ int main(void)
     partial_before=partial_count;epd_ota_display(32000u,100000u,1u,1u);epd_state_handler();
     assert(partial_count==partial_before+1u);check_ota(32u,32000u,100000u,1u,1u);
     test_weekly_voltage(t+86400u+14u*3600u);
+#if BOWTZ_CLOCK_PARTIAL_REFRESH
+    epd_invalidate_reference_frame();
+    epd_ota_display_text(0u,0u,0u,"RECEIVING FIRMWARE");epd_state_handler();
+    epd_ota_display_text(100000u,0u,0u,"READY TO WRITE");
+    tick+=201u;assert(!epd_state_handler());
+    partial_before=clock_partial_count;
+    for(i=20u;i<=100u;i+=20u){
+        const char *msg=i==100u?"OTA Complete. Resetting.":"VERIFYING FIRMWARE";
+        epd_ota_display_text(i*1000u,100000u,1u,msg);
+        tick+=201u;assert(!epd_state_handler());
+        epd_buffer_clear();ref_ui_ota_frame_text(0u,i,i*1000u,100000u,1u,msg,&reading);
+        assert(!memcmp(epd_buffer,physical_black,EPD_PLANE_SIZE));
+        assert(clock_partial_count==partial_before+i/20u);
+    }
+#endif
     printf("Display/SPI %s: 24-hour clock, C7 fixed settle, weekly voltage full-only-on-change, static hold and OTA: PASS\n",BOWTZ_CLOCK_PARTIAL_REFRESH?"partial":"full");
     return 0;
 }

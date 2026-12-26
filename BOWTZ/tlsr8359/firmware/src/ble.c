@@ -41,10 +41,26 @@ RAM my_fifo_t blt_txfifo = {
 	blt_txfifo_b,
 };
 
+/* The OTA page patches the six ASCII suffix bytes before recomputing BIN CRC32. */
+const uint8_t bowtz_ble_name_suffix_marker[10] = "BNM2------";
 RAM uint8_t inktag_device_name_plain[INKTAG_DEVICE_NAME_MAX_BYTES] = "IKT_TL_000000";
 RAM uint8_t inktag_device_name_length=13u;
 RAM uint8_t ble_name[20];
 RAM uint8_t advertising_data[28];
+
+uint8_t bowtz_ble_apply_suffix(const uint8_t suffix[6])
+{
+    uint8_t data[sizeof(advertising_data)];
+    uint8_t length=(uint8_t)(11u+inktag_device_name_length);
+    memcpy(data,advertising_data,length);
+    memcpy(data+12u,suffix,6u);
+    if(bls_ll_setAdvData(data,length)!=BLE_SUCCESS) return 0u;
+    memcpy(advertising_data,data,length);
+    memcpy(ble_name+9u,suffix,6u);
+    memcpy(inktag_device_name_plain+7u,suffix,6u);
+    return 1u;
+}
+
 RAM uint8_t inktag_scan_rsp[] = {
     17, 0x07,
     0xec,0x5a,0x67,0x1c,0xc1,0xb6,0x46,0xfb,0x8d,0x91,0x28,0xd8,0x01,0x00,0x75,0x62
@@ -154,6 +170,7 @@ void init_ble(void)
     inktag_device_name_plain[10]=hex_ascii[mac_public[1]&0x0fu];
     inktag_device_name_plain[11]=hex_ascii[mac_public[0]>>4];
     inktag_device_name_plain[12]=hex_ascii[mac_public[0]&0x0fu];
+    bowtz_ble_resolve_suffix(inktag_device_name_plain+7u,bowtz_ble_name_suffix_marker);
     inktag_device_name_length=13u;
     memset(inktag_device_name_plain+13u,0,INKTAG_DEVICE_NAME_MAX_BYTES-13u);
     if (bowtz_ota_recovery_active()) {

@@ -31,7 +31,7 @@ python3 "$ROOT/tests/test_inktag_indicator_clear_protocol.py"
 python3 "$ROOT/../tools/test_ota_contract.py"
 python3 "$ROOT/../tools/test_telink_ota_bin.py"
 if command -v node >/dev/null; then
-  node --test "$ROOT/../ota_uploader/protocol.test.mjs"
+  node --test "$ROOT/../ota_uploader/protocol.test.mjs" "$ROOT/../ota_uploader/app.test.mjs"
   python3 "$ROOT/tests/test_native_ota_flow.py"
 fi
 python3 "$ROOT/tests/run_reference_ui_tests.py"

@@ -1,13 +1,12 @@
 ﻿# BOWTZ InkTag TLSR8359 firmware
 
-BOWTZ 4.2-inch, 400×300 black/white/red e-paper tag firmware. Current source release: **v5.3.7**. The design keeps the owner-tested BOWTZ panel pin map and implements the InkTag App V2 BLE adapter, Chinese clock/calendar pages, voltage/temperature telemetry, stable BLE identity, fixed Recovery handoff and Telink native dual-bank OTA.
+BOWTZ 4.2-inch, 400×300 black/white/red e-paper tag firmware. Current source release: [**v5.3.9**](release/v5.3.9/README_CN.md). The design keeps the owner-tested BOWTZ panel pin map and implements the InkTag App V2 BLE adapter, Chinese clock/calendar pages, voltage/temperature telemetry, stable BLE identity, fixed Recovery handoff and Telink native dual-bank OTA.
 
 ## Current status
 
-- [BOWTZ OTA updater and Pages deployment guide](ota_uploader/README.md): select the official complete BIN and check its published SHA-256. The same BIN fits the native 192 KiB Telink OTA limit; no separate OTA image or ZIP is generated. Existing InkTag WebUI remains unchanged. v5.3.7 verifies the staged image before committing and reports the installed image size and CRC32 for read-back.
-- The C7 clock face and layout are unchanged from the hardware-confirmed v5.3.6.
-- Clock refresh uses the existing B/W C7 LUT and a 200 ms settle. Calendar, device information and OTA retain their separate three-colour paths.
-- The BLE public MAC is persisted outside the OTA erase range; a host Flash simulation confirms it survives cold boot, settings-sector rewrites and clearing the OTA bank. A physical power-cycle check is still required.
+- [BOWTZ updater and Pages guide](ota_uploader/README.md): use the same complete BIN for BLE OTA and TTL flashing. A receiver without OTA feedback needs a wired installation first. The BZO3 receiver verifies the staged image before commit and reports the running image length and CRC32 after reboot.
+- The clock uses the existing B/W C7 LUT and a 200 ms settle. Calendar and device information retain their colour rendering. The OTA page uses a separate bold font and five monochrome progress segments.
+- The public BLE MAC is stored outside both firmware banks. The six-digit hexadecimal ID in the advertising name can be changed without changing the MAC.
 - CLOCK and CALENDAR run on local time across BLE link changes; disconnect does not force a duplicate draw. A completed direct upload or CLEAR holds the static page. After a deep-retention wake, the first EPD command restores the SPI pins if CS output was disabled, without resetting the panel. Host tests model GPIO loss, not optical results on HINK hardware.
 - ADC telemetry is integrated. Voltage measures the MCU supply rail, which may differ from battery voltage before a regulator. Neither measurement has been hardware-calibrated.
 
@@ -26,4 +25,4 @@ The bootstrap copies local dependencies into Git-ignored paths. With those depen
 
 ## License scope
 
-There is no root license covering all files. The maintainer leaves BOWTZ-owned code without a license grant. The included InkTag shared protocol files keep upstream AGPL-3.0-only notices; Noto Sans SC and lunar/calendar data retain their respective notices in the root `THIRD_PARTY_NOTICES.md`.
+There is no root license covering all files. The maintainer leaves BOWTZ-owned code without a license grant. The included InkTag shared protocol files keep upstream AGPL-3.0-only notices; Noto Sans SC and lunar/calendar data retain their respective notices under `porting/`.

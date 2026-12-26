@@ -84,7 +84,7 @@ int main(void)
     ticks=12800100u;assert(bowtz_ota_recovery_process() && reboots==1u);
 
     bowtz_ota_start_callback();
-    assert(ota_started && recovery_begins==1u && !ui_begins && speeds==1u);
+    assert(ota_started && recovery_begins==1u && !ui_begins && speeds==0u);
     assert(bowtz_ota_recovery_transfer_started() && !marker);
     assert(bowtz_ota_recovery_active());
     bowtz_ota_result_callback(OTA_PACKET_LOSS);

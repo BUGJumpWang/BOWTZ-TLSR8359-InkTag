@@ -58,12 +58,6 @@ This is a protocol-compatible port/reimplementation, not a binary transplant:
 6. Advertise unsupported capabilities honestly. NFC, Find My, signed Recovery/OTA and Pro-only operations stay disabled until their hardware and security prerequisites are implemented and tested.
 7. Build with the matching Telink TC32 SDK/toolchain, then test progressively on the physical BOWTZ board.
 
-## Current implementation status (v5.3.8)
+## Current implementation status (v5.3.9)
 
-The upstream-source facts above remain historical audit results. The current BOWTZ source has progressed substantially:
-- App V2 identity/handshake, capabilities/status/time, fixed BOWTZ screen profile, clock/calendar/clear/direct-image modes, direct BWR transfer, CRC32, PackBits, and correlated completion events are implemented.
-- ADC telemetry and a persistent BLE public identity are integrated. The MAC is stored outside the cold-boot OTA erase range and the Bluetooth name derives from that address.
-- The RGB map is board-tested (PD2 blue, PD3 red, PD4 green); the activity indicator drives all channels together.
-- Modern rounded clock digits are rendered by production C. Full B/W/R refresh is the recommended/default path. A B/W differential experiment checks BUSY and falls back to full refresh if the controller does not start a waveform.
-
-Both v5.3.8 variants are rebuilt with the maintainer's local TC32 environment and pass BIN startup-header/size/CRC checks. The source includes the wide-Latin bitmap fit, clock/calendar and top-telemetry differential update path, and an InkTag-branded progress view around the native Telink dual-bank OTA writer. The full host suite covers partial/fallback pixel simulation and OTA header/packet accounting. The source repository excludes the local Telink SDK/TC32 toolchain due to its commercial/confidential notices; a clean clone needs an authorized SDK before an embedded build. No v5.3.8 image has been flashed to the physical BOWTZ tag, so display appearance, BLE power-cycle identity, OTA update behavior and HINK partial-refresh compatibility still need hardware confirmation. See `../docs/telemetry_v5_3_1.md`, `../release/v5.3.8/README_CN.md`, and `../docs/OPEN_SOURCE_LAYOUT_CN.md`.
+The upstream-source facts above are historical. Current features, board-specific choices and limitations are documented in [port status](PORT_STATUS.md), [release notes](../release/v5.3.9/README_CN.md) and [build prerequisites](../docs/OPEN_SOURCE_LAYOUT_CN.md).

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 void init_ble(void);
+uint8_t bowtz_ble_apply_suffix(const uint8_t suffix[6]);
 void set_adv_data(int16_t temp, uint8_t battery_level, uint16_t battery_mv);
 bool ble_get_connected(void);
 bool ble_get_ota_started(void);
