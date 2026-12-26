@@ -60,6 +60,7 @@ uint8_t inktag_telink_recovery_active(void) {return recovery_marker;}
 void inktag_telink_ble_set_recovery_mode(uint8_t active) {recovery_marker=active;}
 static uint8_t inktag_telink_week_start(void) {return 1u;}
 static void bls_pm_setSuspendMask(unsigned mask) {(void)mask;}
+static uint8_t inktag_telink_gallery_process(void) {return 0u;}
 static void blt_pm_proc(void) {}
 #include "app_scheduler_impl.h"
 static uint8_t ram_black[15000],ram_previous[15000],physical_black[15000],physical_red[15000];
@@ -73,7 +74,39 @@ static uint8_t clock_lut[227],clock_registers[256][3];
 
 void WaitMs(unsigned ms) {tick+=ms;}
 unsigned clock_time(void) {return ++tick;}
-int gpio_read(unsigned pin) {(void)pin;if(busy_probe){busy_probe=0;return 1;}return hold_busy!=0u || tick<clock_busy_until;}
+static uint8_t sensor_raw=25u,sensor_xor,sensor_busy=1u,sensor_ticks,read_bit,pulldown;
+static unsigned loads,reads;
+int gpio_is_output_en(unsigned pin) {assert(pin==1u);return 1;}
+void gpio_set_input_en(unsigned pin,unsigned on) {assert(pin==4u);(void)on;}
+void gpio_set_output_en(unsigned pin,unsigned on) {assert(pin==4u);(void)on;}
+void gpio_setup_up_down_resistor(unsigned pin,unsigned mode) {assert(pin==4u);pulldown=(mode==2u);}
+int gpio_read(unsigned pin)
+{
+    if(pin==4u) {
+        assert(command==0x1bu && read_bit<8u);
+        return ((sensor_raw^(pulldown?sensor_xor:0u))&(0x80u>>read_bit++))!=0;
+    }
+    assert(pin==3u);
+    if(sensor_ticks){--sensor_ticks;return 1;}
+    if(busy_probe){busy_probe=0;return 1;}
+    return hold_busy!=0u || tick<clock_busy_until;
+}
+static void check_sensor(void)
+{
+    static const uint8_t raw[]={0x19,0xe7,0xfb,0xff,0,50,51,0xe6,0x7f,0x80};
+    static const int16_t expected[]={25,-25,-5,-1,0,50,EPD_TEMP_UNKNOWN,EPD_TEMP_UNKNOWN,EPD_TEMP_UNKNOWN,EPD_TEMP_UNKNOWN};
+    unsigned i,prior;
+    for(i=0;i<sizeof(raw);i++) {
+        sensor_raw=raw[i];assert(EPD_420_temperature_c()==expected[i]);assert(!pulldown);
+    }
+    sensor_raw=25u;sensor_xor=1u;assert(EPD_420_temperature_c()==EPD_TEMP_UNKNOWN && !pulldown);
+    sensor_xor=0u;sensor_busy=0u;prior=reads;
+    assert(EPD_420_temperature_c()==EPD_TEMP_UNKNOWN && reads==prior);
+    sensor_busy=50u;prior=tick;
+    assert(EPD_420_temperature_c()==EPD_TEMP_UNKNOWN && tick-prior==32u);
+    prior=loads;assert(EPD_420_temperature_c()==EPD_TEMP_UNKNOWN && loads==prior);
+    sensor_ticks=0u;sensor_busy=1u;
+}
 void gpio_write(unsigned pin,unsigned value) {(void)pin;(void)value;}
 void EPD_init(void)
 {
@@ -89,6 +122,10 @@ void EPD_WriteCmd(uint8_t cmd)
     if (cmd==0x32u) {clock_lut_count=0;fresh_clock_lut=1;}
     if (cmd==0x24u) black_bytes_since_reset=0;
     if (cmd==0x26u) red_bytes_since_reset=0;
+    if (cmd==0x20u && sequence==0xb1u) {
+        assert(clock_registers[0x18u][0]==0x80u);
+        ++loads;sensor_ticks=sensor_busy;
+    }
     if (cmd==0x20u && sequence==0xf7u) {
         assert(clock_registers[0x21u][0]==0u && clock_registers[0x21u][1]==0u);
         for (i=0;i<15000u;++i) {physical_black[i]=(uint8_t)~ram_black[i];physical_red[i]=ram_previous[i];}
@@ -155,6 +192,10 @@ void EPD_WriteData(uint8_t v)
 void EPD_SPI_Write(uint8_t v)
 {
     unsigned i=(unsigned)y_pos*50u+x_pos;
+    if (command==0x20u || command==0x1bu) {
+        assert(sequence==0xb1u && v==0x1bu && !sensor_ticks);
+        command=v;read_bit=0;reads++;return;
+    }
     assert(i<15000u);
     if (command==0x24u) {ram_black[i]=v;++black_bytes_since_reset;}
     else if (command==0x26u) {ram_previous[i]=v;++red_bytes_since_reset;}
@@ -173,6 +214,8 @@ static void check_clock(uint32_t t,uint16_t mv)
 {
     unsigned i;
     battery_reading_t clock_reading=shown_voltage(mv);
+    if (!sensor_xor && sensor_busy) clock_reading.valid|=REF_UI_PANEL_TEMPERATURE_VALID;
+    clock_reading.temperature_centi_c=(int16_t)(sensor_raw<128?sensor_raw:sensor_raw-256)*100;
     epd_buffer_clear();ref_ui_clock_frame(0u,t,&clock_reading);ref_ui_clock_digits(t);
     for (i=0;i<15000u;++i) assert(epd_buffer[i]==physical_black[i]);
     epd_buffer_clear();ref_ui_clock_frame(1u,t,&clock_reading);
@@ -208,7 +251,10 @@ static void check_info(uint16_t mv)
 static void check_ota(uint8_t percent,uint32_t received,uint32_t total,uint8_t known,uint8_t failed)
 {
     unsigned i;
-    epd_buffer_clear();ref_ui_ota_frame(0u,percent,received,total,known,failed,&reading);
+    battery_reading_t shown=reading;
+    shown.valid=REF_UI_PANEL_TEMPERATURE_VALID|(reading.valid&BATTERY_READING_VOLTAGE_VALID);
+    shown.temperature_centi_c=2500;
+    epd_buffer_clear();ref_ui_ota_frame(0u,percent,received,total,known,failed,&shown);
     for (i=0;i<15000u;++i) assert(epd_buffer[i]==physical_black[i]);
     epd_buffer_clear();ref_ui_ota_frame(1u,percent,received,total,known,failed,&reading);
     for (i=0;i<EPD_PLANE_SIZE;++i) assert(epd_buffer[i]==0u);
@@ -343,6 +389,7 @@ int main(void)
 {
     uint32_t t=ref_date_days(2026,9,20)*86400u+14u*3600u+42u*60u;
     unsigned i,full_before,partial_before;
+    check_sensor();
     epd_init();epd_display(t,0,0,0);assert(epd_update_state);epd_state_handler();
     /* Full refresh starts BUSY; model controller completion explicitly. */
     if (!BOWTZ_CLOCK_PARTIAL_REFRESH) {hold_busy=0u;clock_busy_until=0u;epd_state_handler();}
@@ -350,7 +397,11 @@ int main(void)
     assert(full_count==1u && partial_count==0u && init_count==1u);
     assert(panel_ink(314u,174u) && !panel_ink(373u,174u));
     for (i=1u;i<=9u;++i) {
+        sensor_raw=(i==1u?0xfbu:i==2u?0u:25u);
+        sensor_xor=i==4u?1u:0u;
+        sensor_busy=i==6u?0u:1u;
         ordinary_clock_update(t+i*60u,3000u);
+        assert(reading.temperature_centi_c==2450 && reading.valid==3u);
         if (i==1u) assert(!panel_ink(314u,174u) && panel_ink(373u,174u));
     }
 #if BOWTZ_CLOCK_PARTIAL_REFRESH
@@ -369,6 +420,7 @@ int main(void)
         unsigned finished_before=clock_power_off;
         full_before=full_count;partial_before=partial_count;
         accept_partial=1u;mock_clock_applies_frame=1u;
+        tick+=60000u;
         clock_busy_ms=i==1u?5u:1500u;
         epd_display(next,0,0,0);
         assert(epd_state_handler() && full_count==full_before);
@@ -410,19 +462,25 @@ int main(void)
     test_weekly_voltage(t+86400u+14u*3600u);
 #if BOWTZ_CLOCK_PARTIAL_REFRESH
     epd_invalidate_reference_frame();
+    clock_busy_ms=5u;
     epd_ota_display_text(0u,0u,0u,"RECEIVING FIRMWARE");epd_state_handler();
     epd_ota_display_text(100000u,0u,0u,"READY TO WRITE");
     tick+=201u;assert(!epd_state_handler());
     partial_before=clock_partial_count;
     for(i=20u;i<=100u;i+=20u){
         const char *msg=i==100u?"OTA Complete. Resetting.":"VERIFYING FIRMWARE";
+        battery_reading_t shown=reading;
+        sensor_raw=(uint8_t)(20u+i/20u);
+        shown.valid=REF_UI_PANEL_TEMPERATURE_VALID|(reading.valid&BATTERY_READING_VOLTAGE_VALID);
+        shown.temperature_centi_c=(int16_t)(sensor_raw*100u);
         epd_ota_display_text(i*1000u,100000u,1u,msg);
         tick+=201u;assert(!epd_state_handler());
-        epd_buffer_clear();ref_ui_ota_frame_text(0u,i,i*1000u,100000u,1u,msg,&reading);
+        epd_buffer_clear();ref_ui_ota_frame_text(0u,i,i*1000u,100000u,1u,msg,&shown);
         assert(!memcmp(epd_buffer,physical_black,EPD_PLANE_SIZE));
         assert(clock_partial_count==partial_before+i/20u);
     }
 #endif
+    puts("EPD B1/1B: signed sensor, invalid/out-of-range, BUSY, read mismatch, MCU isolation: PASS");
     printf("Display/SPI %s: 24-hour clock, C7 fixed settle, weekly voltage full-only-on-change, static hold and OTA: PASS\n",BOWTZ_CLOCK_PARTIAL_REFRESH?"partial":"full");
     return 0;
 }

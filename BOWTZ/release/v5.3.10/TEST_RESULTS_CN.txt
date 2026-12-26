@@ -1,0 +1,12 @@
+BOWTZ v5.3.10 Stable — local verification
+
+PASS: TC32 clean compile/link and firmware size; valid Telink startup header and CRC32, SHA-256 recorded.
+PASS: Original v5.3.11 comparison. Application differs only at 0x9834, 0xAB7C, 0xD01C, 0x181BF (each 0x0B -> 0x0A). Final four bytes are the recomputed CRC32.
+PASS: Original BOWTZ identity and BLE version characteristic (10 05 03 0A).
+PASS: 27 C syntax checks, 15 uploader tests, 272 OTA interoperability scenarios, two-slot gallery and offline playback.
+PASS: Offline clock six minutes, 6 C7, no extra F7 or reset.
+
+BIN: 122608 bytes; application: 122604 bytes; CRC32: 9CCC8DB5.
+SHA-256: b8b5565fb1b4a36491179a5ed3ddf442bb4ce7d59c6086e7558a1aa6f9c7de24
+
+Exact release BIN not reflashed on the physical tag. Recovery of the previously affected OTA link still needs hardware confirmation.

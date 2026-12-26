@@ -41,6 +41,7 @@ static RAM battery_reading_t m_frame_reading;
 static RAM uint8_t m_voltage_checkpoint_valid=0u;
 static RAM uint32_t m_voltage_checkpoint_time=0u,m_voltage_store_attempt=0u;
 static RAM uint16_t m_voltage_checkpoint_mv=0u;
+static RAM int16_t m_panel_temperature_c=EPD_TEMP_UNKNOWN;
 #define VOLTAGE_CHECK_INTERVAL_SECONDS (7u*24u*60u*60u)
 
 void epd_buffer_clear(void)
@@ -58,6 +59,7 @@ void epd_init(void)
 {
     epd_buffer_clear();
     m_ota_recovery_mode=0u;
+    m_panel_temperature_c=EPD_TEMP_UNKNOWN;
     m_voltage_checkpoint_valid=bowtz_voltage_checkpoint_load(&m_voltage_checkpoint_time,&m_voltage_checkpoint_mv);
     m_voltage_store_attempt=0u;
     epd_update_state=0u;
@@ -196,6 +198,23 @@ static void epd_commit_frame(uint8_t page,uint32_t unix_time,
     epd_update_state=1u;
 }
 
+int16_t epd_panel_temperature_c(void)
+{
+    return m_panel_temperature_c;
+}
+
+static void epd_sample_panel(battery_reading_t *frame)
+{
+    int16_t degrees=EPD_420_temperature_c();
+    m_panel_temperature_c=degrees;
+    frame->valid&=BATTERY_READING_VOLTAGE_VALID;
+    frame->temperature_centi_c=BATTERY_TEMPERATURE_UNKNOWN;
+    if (degrees!=EPD_TEMP_UNKNOWN) {
+        frame->temperature_centi_c=(int16_t)(degrees*100);
+        frame->valid|=REF_UI_PANEL_TEMPERATURE_VALID;
+    }
+}
+
 static void epd_display_page(uint8_t page,uint32_t unix_time,uint8_t ble_connected,
                              uint8_t week_start,uint8_t force_full)
 {
@@ -226,6 +245,7 @@ static void epd_display_page(uint8_t page,uint32_t unix_time,uint8_t ble_connect
     (void)week_start;
 #endif
     if (!partial) EPD_420_init();
+    if (page==EPD_FRAME_CLOCK) epd_sample_panel(&current);
     if (partial) {
         uint8_t started;
 #if BOWTZ_CLOCK_PARTIAL_REFRESH
@@ -299,6 +319,8 @@ static void epd_ota_display_internal(uint32_t received_bytes,uint32_t total_byte
     partial=(uint8_t)(m_frame_valid && m_frame_page==EPD_FRAME_OTA &&
         m_frame_generation==EPD_420_generation &&
         (m_ota_message ? m_partial_count<6u : m_partial_count<REF_CLOCK_FULL_EVERY-1u));
+    if (!partial) EPD_420_init();
+    epd_sample_panel(&current);
 #if BOWTZ_CLOCK_PARTIAL_REFRESH
     if (partial && m_ota_message) {
         memset(epd_buffer,0xff,EPD_PLANE_SIZE);
@@ -315,7 +337,6 @@ static void epd_ota_display_internal(uint32_t received_bytes,uint32_t total_byte
         return;
     }
 #endif
-    if (!partial) EPD_420_init();
     if (partial && epd_write_partial_frame(m_frame_page,m_frame_unix,&m_frame_reading,
             m_frame_week_start,m_ota_percent,m_ota_received,m_ota_total,
             m_ota_total_known,m_ota_failed,EPD_FRAME_OTA,m_frame_unix,

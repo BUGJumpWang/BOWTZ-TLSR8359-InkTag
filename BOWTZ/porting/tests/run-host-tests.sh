@@ -40,6 +40,9 @@ python3 "$ROOT/tests/test_inktag_ota_progress.py"
 python3 "$ROOT/tests/test_ota_recovery.py"
 python3 "$ROOT/tests/run_telemetry_tests.py"
 python3 "$ROOT/tests/run_ble_identity_tests.py"
+python3 "$ROOT/tests/test_bowtz_board.py"
+python3 "$ROOT/tests/test_bowtz_gallery_store.py"
+python3 "$ROOT/tests/test_inktag_gallery.py"
 
 cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
   "$ROOT/tests/test_bowtz_plane_polarity.c" \
@@ -59,7 +62,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
   "$ROOT/tests/test_inktag_v2_codec.c" -o "$OUT_CODEC"
 "$OUT_CODEC"
 
-cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -DBOWTZ_BOARD_RUNTIME_LED_PINS=0 \
   -I "$ROOT/tests/stubs" -I "$ROOT" \
   "$ROOT/bowtz_rgb_led.c" "$ROOT/tests/test_bowtz_rgb_led.c" \
   -o "$OUT_LED"

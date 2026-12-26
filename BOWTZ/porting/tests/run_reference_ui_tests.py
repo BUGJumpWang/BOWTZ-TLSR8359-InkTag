@@ -29,9 +29,9 @@ with tempfile.TemporaryDirectory(prefix='bowtz-ui-') as temp:
     start=app.index('void main_loop(void)');end=app.index('\n}',start)+2
     (stage/'app_scheduler_impl.h').write_text(app[start:end]+'\n',encoding='utf-8')
     (stage/'tl_common.h').write_text('#include <string.h>\n#define RAM\n')
-    (stage/'main.h').write_text('#define EPD_CS 1u\n#define EPD_RESET 2u\n#define EPD_BUSY 3u\n#define CLOCK_16M_SYS_TIMER_CLK_1MS 1u\n')
-    (stage/'drivers.h').write_text('void WaitMs(unsigned);\nunsigned clock_time(void);\nint gpio_read(unsigned);\nvoid gpio_write(unsigned,unsigned);\n')
-    (stage/'epd_spi.h').write_text('#include <stdint.h>\nvoid EPD_init(void);\nvoid EPD_WriteCmd(uint8_t);\nvoid EPD_WriteData(uint8_t);\nvoid EPD_SPI_Write(uint8_t);\n#define EPD_ENABLE_WRITE_DATA() ((void)0)\n')
+    (stage/'main.h').write_text('#define EPD_CS 1u\n#define EPD_RESET 2u\n#define EPD_BUSY 3u\n#define EPD_MOSI 4u\n#define EPD_CLK 5u\n#define PM_PIN_PULLUP_1M 1u\n#define PM_PIN_PULLDOWN_100K 2u\n#define CLOCK_16M_SYS_TIMER_CLK_1MS 1u\n')
+    (stage/'drivers.h').write_text('#define WaitUs(us) ((void)0)\nint gpio_is_output_en(unsigned);\nvoid gpio_set_output_en(unsigned,unsigned);\nvoid gpio_set_input_en(unsigned,unsigned);\nvoid gpio_setup_up_down_resistor(unsigned,unsigned);\nvoid WaitMs(unsigned);\nunsigned clock_time(void);\nint gpio_read(unsigned);\nvoid gpio_write(unsigned,unsigned);\n')
+    (stage/'epd_spi.h').write_text('#include <stdint.h>\nvoid EPD_init(void);\nvoid EPD_WriteCmd(uint8_t);\nvoid EPD_WriteData(uint8_t);\nvoid EPD_SPI_Write(uint8_t);\n#define EPD_ENABLE_WRITE_CMD() ((void)0)\n#define EPD_ENABLE_WRITE_DATA() ((void)0)\n')
     (stage/'stack/ble').mkdir(parents=True);(stage/'stack/ble/ble.h').write_text('')
     for partial in (0,1):
         clock_exe=OUT/f'clock_refresh_{partial}.exe'

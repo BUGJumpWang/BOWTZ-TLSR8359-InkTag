@@ -1,6 +1,6 @@
 # BOWTZ InkTag 固件升级工具
 
-适用于 BOWTZ ED0420（TLSR8359，HINK-E042A31-A1，400 × 300）。[当前正式版 v5.3.9](../release/v5.3.9/README_CN.md) 的完整 BIN 可用于蓝牙升级和 TTL 线刷。
+适用于 BOWTZ ED0420（TLSR8359，HINK-E042A31-A1，400 × 300）。[当前正式版 v5.3.10](../release/v5.3.10/README_CN.md) 的完整 BIN 可用于蓝牙升级和 TTL 线刷。
 
 使用支持 Web Bluetooth 或 Web Serial 的桌面 Chrome / Edge，通过 HTTPS 或本机地址打开页面。固件在浏览器本地处理，不会上传到服务器。请保持价签供电稳定，关闭其他连接价签或占用串口的程序。
 
@@ -27,6 +27,8 @@
 ## 部署
 
 将 `index.html`、`style.css`、`app.mjs`、`protocol.mjs` 一并发布到 GitHub Pages 的同一目录，无需后台或第三方脚本。若直接发布仓库根目录，请访问 `https://<账户>.github.io/<仓库>/BOWTZ/ota_uploader/`。
+
+已升级到板号为 `tlsr8359_bowtz` 的版本时，请使用这里更新后的页面；早期网页只认 `BOWTZ`。连接失败时查看设备卡片或「操作记录」中的具体步骤。
 
 本机运行：在项目根目录执行 `python -m http.server 8765 --bind 127.0.0.1 --directory BOWTZ/ota_uploader`，打开 http://127.0.0.1:8765/ 。不要双击 HTML。
 

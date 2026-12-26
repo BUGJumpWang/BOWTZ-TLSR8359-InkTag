@@ -1,6 +1,6 @@
 import { MAX_BIN, OTA_SERVICE, OTA_DATA, INKTAG_SERVICE, INKTAG_COMMAND,
   BLE_NAME_COMMAND, inspectBin, prepareNamedBin, hex, parseIdentity, parseOtaStatus, parseOtaNotification, OTA_PHASE, checkSession,
-  classifyVerification, sendNativeBin, commitNativeBin } from './protocol.mjs?v=5.3.9';
+  classifyVerification, sendNativeBin, commitNativeBin } from './protocol.mjs?v=5.3.11-tlsr8359';
 
 const el = Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node]));
 const supported = !!(window.isSecureContext && navigator.bluetooth && globalThis.crypto?.subtle);

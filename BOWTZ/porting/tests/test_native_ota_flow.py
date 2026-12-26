@@ -116,11 +116,14 @@ void bls_ota_registerResultIndicateCb(ota_resIndicateCb_t);
                     stage / 'inktag_ota_progress.c', common / 'protocol/inktag_protocol_core.c',
                     '-o', exe], check=True)
     paths = [stage / 'capacity-test.bin']
-    for version in ('5.3.8', '5.3.9'):
-        release = bowtz / f'release/v{version}/BOWTZ_InkTag_v{version}.bin'
+    for channel,version,profile in [('release','5.3.8',''),('release','5.3.9',''),('release','5.3.10',''),
+            ('development','5.3.10',''),('development','5.3.11',''),
+            ('development','5.3.11','gallery-board-test'),('development','5.3.12','gallery-board-test'),
+            ('development','5.3.13','gallery-board-test'),('development','5.3.11','tlsr8359-two-slots')]:
+        release = bowtz / channel / f'v{version}' / profile / f'BOWTZ_InkTag_v{version}.bin'
         if release.is_file():
             paths.append(release)
-            custom = stage / f'{version}-custom.bin'
+            custom = stage / f'{channel}-{version}-{profile or "default"}-custom.bin'
             subprocess.run([node, '--input-type=module', '-e',
                 "import fs from 'node:fs';import {pathToFileURL} from 'node:url';"
                 "const [mod,src,dst]=process.argv.slice(1);const api=await import(pathToFileURL(mod));"

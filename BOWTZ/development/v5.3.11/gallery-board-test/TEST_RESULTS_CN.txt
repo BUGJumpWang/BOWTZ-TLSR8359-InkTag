@@ -1,0 +1,15 @@
+v5.3.11 gallery-board-test: local verification
+
+PASS: Windows TC32 clean build and link; valid Telink start header, 192 KiB limit, CRC32 and SHA-256.
+PASS: Complete host suite (BOWTZ/porting/tests/run-host-tests.sh), 27 C syntax checks and 14 uploader tests.
+PASS: 144 native OTA interoperability cases (two banks, legacy/grouped, CRC corruption, original and customized ID images where available).
+PASS: Both gallery-on and gallery-off adapter simulations; active build stored two native images, read back, rendered, advanced in offline retention simulation, and stopped.
+PASS: Gallery raw and PackBits protocol, six storage build/JEDEC combinations, low voltage, incompatible profile, bad CRC, torn/foreign headers, explicit slot and overwrite behavior.
+PASS: Native board GET/SET, read-only display pins, 2.60 V write threshold, retained GPIO mapping and append journal readback, torn commit and recovery/settings preservation.
+PASS: Independent MCU/panel ITT fields verified with local InkTag CLI decoder. Link listing confirms gallery schedule, board map and panel sample in retention RAM.
+PASS: Simulated offline 6-minute clock: scheduled=6, C7=6, F7=0, reset pulses=0; calendar/static hold intact.
+
+Artifact bytes: 122608; application header: 122604; complete BIN CRC32: CDFB398C
+SHA-256: 841fb040a3237cbb92799d64d3fb8e051108f539f82f0523708cc8ed3081129d
+
+NOT HARDWARE CERTIFICATION: the new device gallery, playback, GPIO settings and native WebUI behavior have not been exercised on the physical tag. Base temperature read/display was tested by the user on v5.3.10. No other panel profile is enabled.

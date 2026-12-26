@@ -26,6 +26,8 @@ Thumbs.db
 *_build.log
 
 # Firmware binaries are published as GitHub Release assets, not source files
+/BOWTZ/development/**/*.bin
+/BOWTZ/development/**/SHA256SUMS.txt
 /BOWTZ/release/*/*.bin
 /BOWTZ/release/*/*.elf
 /BOWTZ/release/*/SHA256SUMS.txt

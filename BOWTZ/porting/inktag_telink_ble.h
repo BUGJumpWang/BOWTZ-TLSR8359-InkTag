@@ -3,6 +3,8 @@
 #include <stdint.h>
 
 void inktag_telink_ble_process(void);
+uint8_t inktag_telink_gallery_process(void);
+void inktag_telink_gallery_quiesce(void);
 void inktag_telink_ble_connect(void);
 void inktag_telink_ble_disconnect(void);
 uint8_t inktag_telink_hello_pending(void);

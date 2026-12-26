@@ -1,6 +1,6 @@
 ﻿# BOWTZ InkTag TLSR8359 firmware
 
-BOWTZ 4.2-inch, 400×300 black/white/red e-paper tag firmware. Current source release: [**v5.3.9**](release/v5.3.9/README_CN.md). The design keeps the owner-tested BOWTZ panel pin map and implements the InkTag App V2 BLE adapter, Chinese clock/calendar pages, voltage/temperature telemetry, stable BLE identity, fixed Recovery handoff and Telink native dual-bank OTA.
+BOWTZ 4.2-inch, 400×300 black/white/red e-paper tag firmware. Current source release: [**v5.3.10**](release/v5.3.10/README_CN.md). The design keeps the owner-tested BOWTZ panel pin map and implements the InkTag App V2 BLE adapter, Chinese clock/calendar pages, voltage/temperature telemetry, stable BLE identity, fixed Recovery handoff and Telink native dual-bank OTA.
 
 ## Current status
 

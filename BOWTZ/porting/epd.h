@@ -20,6 +20,9 @@ void EPD_420_refresh_start(void);
 void EPD_420_refresh(void);
 void EPD_420_sleep(void);
 uint8_t EPD_420_is_busy(void);
+#define EPD_TEMP_UNKNOWN (-32768)
+int16_t EPD_420_temperature_c(void);
+int16_t epd_panel_temperature_c(void); /* last clock/OTA sample, or EPD_TEMP_UNKNOWN */
 
 /* 帧缓存与绘图 */
 extern uint8_t epd_buffer[EPD_PLANE_SIZE];

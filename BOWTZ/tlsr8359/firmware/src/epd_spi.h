@@ -1,17 +1,18 @@
 #pragma once
+#include <stdint.h>
 
-/* 本板屏电源常通，无独立使能脚，电源操作为空实现 */
-#ifndef EPD_ENABLE
+/* The only supported BOWTZ panel is always powered; IO readback has no EN.
+ * Do not silently enable an unvalidated power GPIO via main.h. */
+#ifdef EPD_ENABLE
+#error EPD_ENABLE is not supported by the fixed BOWTZ panel profile
+#endif
 #define EPD_POWER_ON()   do {} while (0)
 #define EPD_POWER_OFF()  do {} while (0)
-#else
-#define EPD_POWER_ON()   gpio_write(EPD_ENABLE, 0)
-#define EPD_POWER_OFF()  gpio_write(EPD_ENABLE, 1)
-#endif
 
 #define EPD_ENABLE_WRITE_CMD() gpio_write(EPD_DC, 0)
 #define EPD_ENABLE_WRITE_DATA() gpio_write(EPD_DC, 1)
 
+/* Legacy status polarity; the A31 driver uses EPD_420_is_busy(). */
 #define EPD_IS_BUSY() (!gpio_read(EPD_BUSY))
 
 

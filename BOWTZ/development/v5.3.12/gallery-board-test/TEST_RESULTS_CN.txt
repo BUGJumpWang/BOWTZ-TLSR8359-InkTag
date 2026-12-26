@@ -1,0 +1,13 @@
+v5.3.12 gallery-board-test
+
+PASS: TC32 link; 123048-byte complete Telink BIN; boot header, 192 KiB limit and CRC32 348C3EE2.
+PASS: Full host suite, 27 active C syntax checks, 15/15 BOWTZ uploader tests, 176 native OTA interoperability scenarios.
+PASS: Legacy/new BOWTZ board ID transition with same MAC and running image verification; non-BOWTZ and wildcard IDs rejected.
+PASS: Gallery retention simulator: 2 original slots, 3 when optional area is blank, 2 when optional area contains unknown data (no write/erase there). Interrupt/no partial publication, foreground display/readback and offline slideshow.
+PASS: Raw/PackBits sequential writes, page-level batching, unchanged first-chunk retries, changed retries rejected, low voltage and integrity checks.
+PASS: BLE link timer tests for wraparound, HELLO order, 2 s warm-up, 1 s post-HELLO guard and one connection parameter update.
+PASS: Offline clock, four configurations: 360 s, 6 scheduled / 6 C7 / 0 extra full / 0 reset pulses.
+
+SHA-256: 1ee38da300766f510ba41e6a6c82a2532c71265fcb02e3d6d1df05a428afed1a
+
+Hardware pending: new connection timing and throughput, intermittent disconnect reproduction, third-slot persistence during OTA, and original WebUI UI readback.

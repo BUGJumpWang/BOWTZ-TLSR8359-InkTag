@@ -90,6 +90,8 @@ export function buildEndFrame(blocks) {
   return frame;
 }
 
+function isBowtzBoard(board) { return board === 'BOWTZ' || board === 'tlsr8359_bowtz'; }
+
 export function parseIdentity(data) {
   if (data.length < 23 || data[0] !== 1 || !(data[4] & 1) ||
       23 + data[1] + data[2] + data[3] !== data.length)
@@ -98,7 +100,7 @@ export function parseIdentity(data) {
   const board = decode(23, data[1]);
   const name = decode(23 + data[1], data[2]);
   const mac = hex(data.subarray(5, 11));
-  if (board !== 'BOWTZ' || !/^IKT_TL_[0-9A-F]{6}(_OTA)?$/.test(name) ||
+  if (!isBowtzBoard(board) || !/^IKT_TL_[0-9A-F]{6}(_OTA)?$/.test(name) ||
       /^0+$|^f+$/.test(mac))
     throw Error('所选设备没有返回有效的 BOWTZ TLSR8359 身份，未发送升级数据。');
   const fw = view(data).getUint32(11, true);
@@ -108,7 +110,7 @@ export function parseIdentity(data) {
 }
 
 export function classifyVerification(before, after, target) {
-  if (after.board !== before.board || after.mac !== before.mac) return 'wrong-device';
+  if (!isBowtzBoard(before.board) || !isBowtzBoard(after.board) || after.mac !== before.mac) return 'wrong-device';
   if (after.name.endsWith('_OTA')) return 'recovery';
   if (!after.size) return 'unverified';
   if (after.size !== target.size || after.checksum !== target.checksum) return 'mismatch';

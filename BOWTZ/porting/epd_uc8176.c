@@ -33,7 +33,7 @@ static void epd_wait_idle(uint32_t timeout_ms)
     uint32_t t0 = clock_time();
     uint32_t ticks = timeout_ms * CLOCK_16M_SYS_TIMER_CLK_1MS;
     WaitMs(1);
-    while (gpio_read(EPD_BUSY))
+    while (EPD_420_is_busy())
     {
         if (clock_time() - t0 >= ticks)
             return;
@@ -43,7 +43,55 @@ static void epd_wait_idle(uint32_t timeout_ms)
 
 uint8_t EPD_420_is_busy(void)
 {
+    /* This fixed profile is active HIGH, unlike the legacy SPI helper. */
     return (uint8_t)gpio_read(EPD_BUSY);
+}
+
+static uint8_t epd_temperature_register(void)
+{
+    uint8_t i,raw=0u;
+    gpio_write(EPD_CS,0);
+    EPD_ENABLE_WRITE_CMD();
+    EPD_SPI_Write(0x1bu);
+    gpio_set_output_en(EPD_MOSI,0);
+    gpio_set_input_en(EPD_MOSI,1);
+    EPD_ENABLE_WRITE_DATA();
+    for (i=0u;i<8u;++i) {
+        gpio_write(EPD_CLK,0);
+        WaitUs(1);
+        gpio_write(EPD_CLK,1);
+        raw=(uint8_t)((raw<<1)|(gpio_read(EPD_MOSI)!=0));
+    }
+    gpio_write(EPD_CS,1);
+    WaitUs(1);
+    gpio_set_input_en(EPD_MOSI,0);
+    gpio_set_output_en(EPD_MOSI,1);
+    return raw;
+}
+
+int16_t EPD_420_temperature_c(void)
+{
+    uint8_t i,raw,check,observed_busy;
+    int16_t degrees;
+    if (!gpio_is_output_en(EPD_CS)) EPD_init();
+    if (EPD_420_is_busy()) return EPD_TEMP_UNKNOWN;
+    EPD_WriteCmd(0x18u); EPD_WriteData(0x80u);
+    EPD_WriteCmd(0x22u); EPD_WriteData(0xb1u);
+    EPD_WriteCmd(0x20u);
+    observed_busy=EPD_420_is_busy();
+    for (i=0u;i<32u;++i) {
+        WaitMs(1);
+        if (!EPD_420_is_busy()) break;
+        observed_busy=1u;
+    }
+    if (i==32u || !observed_busy) return EPD_TEMP_UNKNOWN;
+    raw=epd_temperature_register();
+    gpio_setup_up_down_resistor(EPD_MOSI,PM_PIN_PULLDOWN_100K);
+    check=epd_temperature_register();
+    gpio_setup_up_down_resistor(EPD_MOSI,PM_PIN_PULLUP_1M);
+    if (raw!=check) return EPD_TEMP_UNKNOWN;
+    degrees=raw<128u?(int16_t)raw:(int16_t)raw-256;
+    return degrees>=-25 && degrees<=50 ? degrees : EPD_TEMP_UNKNOWN;
 }
 
 static void epd_set_full_window(void)

@@ -1,5 +1,6 @@
 #pragma once
 #include "drivers/8258/gpio_8258.h"
+#include "bowtz_board.h"
 
 /* BOWTZ TLSR8359F512ET32 board-specific common-anode RGB mapping.
  *
@@ -22,6 +23,8 @@
 #define BOWTZ_RGB_RED_GPIO   GPIO_PD3
 #define BOWTZ_RGB_GREEN_GPIO GPIO_PD4
 #define BOWTZ_RGB_BLUE_GPIO  GPIO_PD2
+
+/* The GPIOs above and the board protocol map must describe the same sinks. */
 
 #define BOWTZ_RGB_RED_MASK   0x01u
 #define BOWTZ_RGB_GREEN_MASK 0x02u

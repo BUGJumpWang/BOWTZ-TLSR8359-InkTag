@@ -26,7 +26,7 @@ assert "uint16_t length = m_rx_length;" in helper
 
 # Replies and completion events use a shared static TX packet rather than
 # allocating another 247-byte local array in nested command handlers.
-assert "#define INKTAG_TELINK_MAX_REPLY 64u" in text
+assert "#define INKTAG_TELINK_MAX_REPLY 247u" in text
 assert "static uint8_t m_tx_packet[INKTAG_TELINK_MAX_REPLY];" in text
 assert text.count("uint8_t packet[INKTAG_TELINK_MAX_PACKET]") == 0
 assert text.count("uint8_t *packet = m_tx_packet;") == 2

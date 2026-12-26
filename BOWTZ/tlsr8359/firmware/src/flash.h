@@ -15,6 +15,8 @@ typedef struct
 
 extern settings_struct settings;
 
+uint8_t bowtz_board_record_load(uint8_t config[16]);
+uint8_t bowtz_board_record_store(const uint8_t config[16]);
 void init_flash(void);
 void reset_settings_to_default(void);
 void save_settings_to_flash(void);

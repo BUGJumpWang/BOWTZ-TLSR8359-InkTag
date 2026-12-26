@@ -9,7 +9,7 @@ here = Path(__file__).resolve().parent
 src = here.parents[1] / 'tlsr8359/firmware/src'
 units = ['app', 'time', 'inktag_telink_ble', 'inktag_protocol_core', 'inktag_packbits',
          'inktag_display_completion', 'epd', 'epd_spi', 'epd_uc8176', 'epd_calendar',
-         'reference_ui', 'reference_calendar']
+         'reference_ui', 'reference_calendar', 'bowtz_board', 'bowtz_gallery_store', 'inktag_gallery']
 with tempfile.TemporaryDirectory(prefix='bowtz-offline-') as tmp:
     stage = Path(tmp)
     for name in units:
@@ -30,9 +30,17 @@ with tempfile.TemporaryDirectory(prefix='bowtz-offline-') as tmp:
         start = ble.index(name + '(')
         callbacks += ble[ble.rfind('\n', 0, start)+1:ble.index('\n}', start)+2] + '\n'
     (stage / 'ble_lifecycle.inc').write_text(callbacks, encoding='utf-8')
-    exe = stage / 'offline.exe'
-    subprocess.run([os.environ.get('CC', 'gcc'), '-std=c99', '-Wall', '-Werror', '-O2',
-                    '-DBOWTZ_CLOCK_PARTIAL_REFRESH=1', '-DBOWTZ_ENABLE_WZBZ_WEBUI=0',
-                    '-I', stage, '-I', src, here / 'test_offline_clock.c',
-                    *(stage / (name + '.c') for name in units), '-o', exe], check=True)
-    subprocess.run([exe], check=True)
+    (stage/'drivers/8258/flash.h').write_text('''#include <stdint.h>
+void flash_read_mid(uint8_t*);
+void flash_read_page(unsigned long,unsigned long,uint8_t*);
+void flash_write_page(unsigned long,unsigned long,uint8_t*);
+void flash_erase_sector(unsigned long);
+''')
+    for gallery in (0,1):
+        exe = stage / f'offline-{gallery}.exe'
+        subprocess.run([os.environ.get('CC', 'gcc'), '-std=c99', '-Wall', '-Werror', '-O2',
+                        '-DBOWTZ_CLOCK_PARTIAL_REFRESH=1', '-DBOWTZ_ENABLE_WZBZ_WEBUI=0',
+                        f'-DBOWTZ_GALLERY_STORE_ENABLE={gallery}',
+                        '-I', stage, '-I', src, here / 'test_offline_clock.c',
+                        *(stage / (name + '.c') for name in units), '-o', exe], check=True)
+        subprocess.run([exe], check=True)

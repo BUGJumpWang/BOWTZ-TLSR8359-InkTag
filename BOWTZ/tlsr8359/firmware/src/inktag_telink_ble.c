@@ -27,6 +27,8 @@ void EPD_420_refresh_start(void);
 #include "inktag_epd_screen.h"
 #include "inktag_packbits.h"
 #include "inktag_display_completion.h"
+#include "inktag_gallery.h"
+#include "bowtz_board.h"
 #include "inktag_bowtz_plane.h"
 #include "inktag_ota_ui.h"
 #include "inktag_telink_ble.h"
@@ -38,7 +40,7 @@ void EPD_420_refresh_start(void);
  * the transport and board operations with Telink/BOWTZ implementations.
  */
 #define INKTAG_TELINK_MAX_PACKET 247u
-#define INKTAG_TELINK_MAX_REPLY 64u /* largest current App V2 reply is 44 bytes */
+#define INKTAG_TELINK_MAX_REPLY 247u /* negotiated MTU also limits gallery responses */
 #define INKTAG_TELINK_HEADER_SIZE 3u
 #define INKTAG_TELINK_TRANSFER_BYTES (EPD_PLANE_SIZE * 2u)
 #define INKTAG_TELINK_BOARD_NAME "BOWTZ"
@@ -279,7 +281,10 @@ static uint32_t inktag_capabilities(void)
      * is implemented as a low-active white activity/error pulse across all
      * three LED channels; individual RGB color mapping is not claimed.
      */
-    return INKTAG_CAPABILITY_TIME |
+    return INKTAG_CAPABILITY_PIN_CONFIG |
+           (!m_recovery_mode_active && inktag_gallery_enabled()?INKTAG_CAPABILITY_RESOURCES:0u) |
+           (!m_recovery_mode_active && inktag_gallery_slideshow_supported()?INKTAG_CAPABILITY_SLIDESHOW:0u) |
+           INKTAG_CAPABILITY_TIME |
            INKTAG_CAPABILITY_SCREEN_PROFILE |
            INKTAG_CAPABILITY_DIRECT_TRANSFER |
            INKTAG_CAPABILITY_TRANSFER_PACKBITS_RLE |
@@ -302,14 +307,21 @@ static void inktag_send_capabilities(uint8_t opcode, uint8_t transaction_id)
                                 (1u << INKTAG_DISPLAY_ACTION_GHOST_CLEAN) |
                                 (1u << INKTAG_DISPLAY_ACTION_SLEEP));
 
+    uint32_t capabilities=inktag_capabilities();
+    if (capabilities&INKTAG_CAPABILITY_RESOURCES) modes|=1u<<INKTAG_DISPLAY_MODE_RESOURCE;
+    if (capabilities&INKTAG_CAPABILITY_SLIDESHOW) {
+        modes|=1u<<INKTAG_DISPLAY_MODE_SLIDESHOW;actions|=1u<<INKTAG_DISPLAY_ACTION_PAUSE;
+    }
     payload[0] = 1u;
-    inktag_write_u32_le(&payload[1], inktag_capabilities());
+    inktag_write_u32_le(&payload[1], capabilities);
     inktag_write_u16_le(&payload[5], modes);
     inktag_write_u16_le(&payload[7], actions);
     inktag_write_u16_le(&payload[9], INKTAG_TELINK_MAX_PACKET);
     inktag_write_u16_le(&payload[11], INKTAG_TELINK_MAX_PACKET - 7u);
     payload[13] = 1u; /* BOWTZ accepts a six-hex-digit GAP name suffix */
     payload[14] = 0u; /* no device label backend yet */
+    if (capabilities&INKTAG_CAPABILITY_RESOURCES)
+        inktag_write_u16_le(&payload[15],inktag_gallery_total_sectors());
     /* No reading-rotation transform is implemented in the BOWTZ data path. */
     inktag_write_u32_le(&payload[INKTAG_CAPABILITIES_EXTENSION_OFFSET], 0u);
     inktag_reply(opcode, transaction_id, INKTAG_STATUS_OK, payload, sizeof(payload));
@@ -371,8 +383,8 @@ static void inktag_send_status(uint8_t opcode, uint8_t transaction_id)
     inktag_write_u32_le(&payload[10], 0u);
     inktag_write_u16_le(&payload[14], (uint16_t)m_timezone_minutes);
     payload[16] = 'I'; payload[17] = 'T'; payload[18] = 'T'; payload[19] = 1u;
-    /* ITT v1 source values are signed sixteenths of a degree Celsius.
-     * Only the MCU sensor is present; never label it as panel temperature.
+    /* ITT v1 carries distinct MCU and last measured panel values in Q4.
+     * GET_STATUS never wakes the panel. The legacy byte remains MCU-only.
      */
     payload[20] = 0u;
     if (reading->valid & BATTERY_READING_TEMPERATURE_VALID) {
@@ -380,7 +392,11 @@ static void inktag_send_status(uint8_t opcode, uint8_t transaction_id)
         payload[20] = 0x01u;
         inktag_write_u16_le(&payload[21], (uint16_t)((scaled >= 0 ? scaled + 50 : scaled - 50) / 100));
     }
-    inktag_write_u16_le(&payload[23], 0u);
+    temperature=epd_panel_temperature_c();
+    if (temperature!=EPD_TEMP_UNKNOWN) {
+        payload[20]|=0x02u;
+        inktag_write_u16_le(&payload[23], (uint16_t)(temperature * 16));
+    }
     inktag_reply(opcode, transaction_id, INKTAG_STATUS_OK, payload, sizeof(payload));
 }
 
@@ -617,6 +633,7 @@ static void inktag_transfer_commit(uint8_t opcode, uint8_t transaction_id,
      * app.c's existing busy-state handler sleeps the panel after BUSY falls;
      * the next main-loop pass then emits the protocol response and event.
      */
+    inktag_gallery_stop();
     m_display_mode = INKTAG_DISPLAY_MODE_DIRECT_IMAGE;
     m_commit_opcode = opcode;
     m_commit_transaction = transaction_id;
@@ -681,6 +698,8 @@ static uint8_t inktag_native_page_request_is_guarded(uint8_t requested_mode)
         !explicit_native_page);
 }
 
+#include "inktag_gallery_hooks.inc"
+
 static void inktag_process_command(const uint8_t *packet, uint16_t length)
 {
     inktag_protocol_request_t request;
@@ -691,6 +710,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         return;
     }
 
+    if (inktag_gallery_dispatch(&request)) return;
     switch (request.opcode) {
     case INKTAG_CMD_HELLO:
         /* Only malformed HELLOs take the normal command queue. */
@@ -761,7 +781,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
              request.payload_length != 1u)) {
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_INVALID_REQUEST);
         } else if (epd_update_state || m_transfer.active || m_commit_pending ||
-                   inktag_display_completion_active(&m_display_completion)) {
+                   inktag_display_completion_active(&m_display_completion) || inktag_gallery_upload_active()) {
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_BUSY);
         } else if (m_recovery_mode_active) {
             inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_OK);
@@ -783,6 +803,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
             } else {
                 m_connect_mode_guard_armed = 0u;
                 m_display_auto_refresh_hold = 0u;
+                inktag_gallery_stop();
                 m_display_mode = request.payload[0];
                 epd_invalidate_reference_frame();
                 inktag_arm_display_completion(request.opcode, request.transaction_id, 1u);
@@ -790,12 +811,14 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
                 inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
             }
         } else if (request.payload[0] == INKTAG_DISPLAY_MODE_DIRECT_IMAGE) {
+            inktag_gallery_stop();
             m_native_page_select_armed = 0u;
             m_display_mode = request.payload[0];
             inktag_arm_display_completion(request.opcode, request.transaction_id, 0u);
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
             inktag_finish_display_if_ready();
         } else if (request.payload[0] == INKTAG_DISPLAY_MODE_CLEAR) {
+            inktag_gallery_stop();
             m_native_page_select_armed = 0u;
             m_display_mode = request.payload[0];
             inktag_arm_display_completion(request.opcode, request.transaction_id, 0u);
@@ -823,6 +846,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
                 inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_BUSY);
                 break;
             }
+            inktag_telink_gallery_quiesce();
             m_display_mode=INKTAG_DISPLAY_MODE_DEVICE_INFO;
             m_recovery_mode_active=1u;
             m_display_auto_refresh_hold=1u;
@@ -856,6 +880,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         } else if (request.payload[0] == INKTAG_DISPLAY_ACTION_GHOST_CLEAN) {
             /* BOWTZ implements a safe white clear followed by a full refresh.
              * This is not the vendor multi-cycle anti-ghost waveform routine. */
+            inktag_gallery_stop();
             m_display_mode = INKTAG_DISPLAY_MODE_CLEAR;
             inktag_arm_display_completion(request.opcode, request.transaction_id, 0u);
             inktag_clear_display();
@@ -898,6 +923,7 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         } else {
             if (m_transfer.active)
                 inktag_transfer_abort_internal();
+            inktag_gallery_abort_upload();
             inktag_reply_status(request.opcode, request.transaction_id, INKTAG_STATUS_OK);
         }
         break;
@@ -917,6 +943,32 @@ static void inktag_process_command(const uint8_t *packet, uint16_t length)
         else if(!bowtz_ble_apply_suffix(request.payload))
             inktag_reply_status(request.opcode,request.transaction_id,INKTAG_STATUS_IO_ERROR);
         else inktag_reply(request.opcode,request.transaction_id,INKTAG_STATUS_OK,request.payload,6u);
+        break;
+    }
+    case INKTAG_CMD_GET_IO_CONFIG:
+    case INKTAG_CMD_SET_IO_CONFIG: {
+        uint8_t response[BOWTZ_BOARD_IO_RESPONSE_SIZE];
+        uint16_t response_len=0u;
+        uint8_t io_status;
+        if (request.opcode==INKTAG_CMD_GET_IO_CONFIG) {
+            io_status=bowtz_board_get_io_config(request.payload,request.payload_length,response,&response_len);
+        } else if (m_recovery_mode_active) {
+            io_status=INKTAG_STATUS_UNSUPPORTED;
+        } else if (epd_update_state || m_transfer.active || m_commit_pending ||
+                   inktag_gallery_upload_active() || inktag_telink_led_output_active()) {
+            io_status=INKTAG_STATUS_BUSY;
+        } else {
+            const battery_reading_t *power=battery_get_reading();
+            if (!(power->valid&BATTERY_READING_VOLTAGE_VALID) || power->voltage_mv<2600u) {
+                io_status=INKTAG_STATUS_LOW_POWER;
+            } else {
+                static const uint8_t selector=BOWTZ_BOARD_IO_PIN_CONFIG;
+                io_status=bowtz_board_set_io_config(request.payload,request.payload_length);
+                if (io_status==INKTAG_STATUS_OK)
+                    io_status=bowtz_board_get_io_config(&selector,1u,response,&response_len);
+            }
+        }
+        inktag_reply(request.opcode,request.transaction_id,(inktag_status_v2_t)io_status,response,response_len);
         break;
     }
     case INKTAG_CMD_GET_INDICATOR_CONFIG: {
@@ -1040,6 +1092,7 @@ void inktag_telink_ble_connect(void)
     m_rx_pending = 0u;
     m_rx_length = 0u;
     m_hello_transaction = 0u;
+    inktag_gallery_abort_upload();
     if (m_transfer.active && !m_commit_pending) inktag_transfer_abort_internal();
     if (!m_commit_pending) inktag_display_completion_reset(&m_display_completion);
     my_EPD_BLE_CCC[0] = 0u;
@@ -1057,7 +1110,8 @@ void inktag_telink_ble_connect(void)
 
 uint8_t inktag_telink_auto_refresh_held(void)
 {
-    if (m_transfer.active || m_commit_pending || m_recovery_mode_active) return 1u;
+    if (m_transfer.active || m_commit_pending || m_recovery_mode_active ||
+        inktag_gallery_upload_active()) return 1u;
     if (m_display_mode == INKTAG_DISPLAY_MODE_CLOCK ||
         m_display_mode == INKTAG_DISPLAY_MODE_CALENDAR)
         return 0u;
@@ -1124,6 +1178,7 @@ void inktag_telink_ble_process(void)
     if (disconnect) {
         m_rx_pending = 0u;
         m_rx_length = 0u;
+        inktag_gallery_abort_upload();
         /* Do not issue panel sleep while a commit refresh is in flight. */
         if (!m_commit_pending)
             inktag_transfer_abort_internal();
@@ -1138,6 +1193,8 @@ uint8_t inktag_telink_static_display_active(void)
 {
     return (uint8_t)(m_recovery_mode_active ||
                      m_display_mode == INKTAG_DISPLAY_MODE_DIRECT_IMAGE ||
+                     m_display_mode == INKTAG_DISPLAY_MODE_RESOURCE ||
+                     m_display_mode == INKTAG_DISPLAY_MODE_SLIDESHOW ||
                      m_display_mode == INKTAG_DISPLAY_MODE_CLEAR);
 }
 

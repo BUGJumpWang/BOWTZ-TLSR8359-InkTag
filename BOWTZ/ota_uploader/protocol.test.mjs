@@ -63,6 +63,16 @@ test('GET_DEVICE_INFO enforces BOWTZ and matches the original MAC and installed 
   assert.equal(classifyVerification(before,parseIdentity(identity('BOWTZ','IKT_TL_123456_OTA')),target),'recovery');
 });
 
+test('TLSR8359 BOWTZ board ID stays the same device across upgrade and rollback', () => {
+  const old=parseIdentity(identity('BOWTZ','IKT_TL_123456',71,41));
+  const current=parseIdentity(identity('tlsr8359_bowtz','IKT_TL_123456',72,42));
+  assert.equal(current.board,'tlsr8359_bowtz');
+  assert.equal(classifyVerification(old,current,{size:72,checksum:42}),'verified');
+  assert.equal(classifyVerification(current,old,{size:71,checksum:41}),'verified');
+  assert.throws(() => parseIdentity(identity('tlsr8359_hanshow')), /BOWTZ/);
+  assert.throws(() => parseIdentity(identity('tlsr8359_bowtz_extra')), /BOWTZ/);
+});
+
 function fake() {
   const writes=[], actions=[];
   const state={ connected:true, session:0, next:0, total:0, phase:0, error:0 };

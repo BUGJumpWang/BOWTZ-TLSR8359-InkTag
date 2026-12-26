@@ -1,6 +1,6 @@
-# BOWTZ InkTag v5.3.9 升级协议
+# BOWTZ InkTag v5.3.10 升级协议
 
-[升级与线刷说明](../ota_uploader/README.md) · [正式版说明](../release/v5.3.9/README_CN.md)
+[升级与线刷说明](../ota_uploader/README.md) · [正式版说明](../release/v5.3.10/README_CN.md)
 
 BLE 和有线安装使用同一份完整 BIN。文件为 Telink 启动头所声明的应用字节加 4 字节大端 CRC32，不使用 ZIP 或整片 Flash 转储。
 

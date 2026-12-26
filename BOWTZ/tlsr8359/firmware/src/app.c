@@ -15,6 +15,7 @@
 #include "inktag_diag_config.h"
 #include "inktag_telink_ble.h"
 #include "bowtz_rgb_led.h"
+#include "bowtz_board.h"
 #include "battery.h"
 #include "inktag_ota_ui.h"
 #include "wzbz_compat.h"
@@ -47,6 +48,7 @@ _attribute_ram_code_ void user_init_normal(void)
     init_time();
     init_flash();
     bowtz_ota_recovery_init();
+    bowtz_board_init();
     bowtz_rgb_led_init();
     battery_init();
     init_ble();
@@ -96,6 +98,7 @@ _attribute_ram_code_ void main_loop(void)
 #endif
     if (ble_get_ota_started())
     {
+        inktag_telink_gallery_quiesce();
         (void)bowtz_ota_recovery_transfer_started();
         /* If OTA starts during an already-running EPD waveform, let that
          * waveform reach its normal BUSY-complete/sleep state.  Do not start
@@ -133,6 +136,10 @@ _attribute_ram_code_ void main_loop(void)
 #if BOWTZ_ENABLE_WZBZ_WEBUI
     wzbz_compat_process(now,ble_get_connected());
 #endif
+    if (!wzbz_compat_active() && inktag_telink_gallery_process()) {
+        bls_pm_setSuspendMask(SUSPEND_DISABLE);
+        return;
+    }
     interval_sec = (settings.refresh_minutes ? settings.refresh_minutes : 1) * 60u;
 
     /* The hold must guard every source of an automatic redraw, including

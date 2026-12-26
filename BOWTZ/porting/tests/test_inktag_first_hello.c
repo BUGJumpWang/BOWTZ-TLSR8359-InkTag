@@ -52,6 +52,8 @@ static void inktag_display_completion_reset(void *p) {(void)p;}
 static void inktag_transfer_abort_internal(void) {m_transfer.active=0u;++transfer_aborts;}
 static void inktag_indicator_signal(inktag_status_v2_t status) {assert(status==INKTAG_STATUS_OK);}
 static void inktag_indicator_process(void) {}
+static uint8_t inktag_gallery_upload_active(void) {return 0u;}
+static void inktag_gallery_abort_upload(void) {}
 static void inktag_finish_commit_if_ready(void) {}
 static void inktag_finish_display_if_ready(void) {}
 static void inktag_process_command(const uint8_t *packet,uint16_t len)

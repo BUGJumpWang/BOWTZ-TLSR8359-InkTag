@@ -1,0 +1,13 @@
+v5.3.13 two-slot OTA compatibility verification
+
+PASS: TC32 clean build, startup header, 192 KiB limit and image CRC32.
+PASS: Full host suite, 27 active C files, 16/16 BOWTZ uploader tests and 208 OTA interoperability scenarios.
+PASS: Exact old/new BOWTZ board recognition, legacy truncated identity retry and 20-byte ATT short identity frames (MAC, version, name and running image).
+PASS: Original InkTag device-info response unchanged except firmware version; valid short records produced by active C dispatcher.
+PASS: Two original gallery slots only, existing-format upload/readback and offline slideshow; host Flash mocks reject any address outside original gallery range.
+PASS: Offline clock 360 s / six C7 / zero extra F7 / zero reset pulses.
+
+BIN: 123208 bytes. Application: 123204 bytes. CRC32: 1F72F37F.
+SHA-256: ef14ce020d0d4dafcd613b6edab9fbf71418259dd65b9bdfa88af19a7e791b1a
+
+Physical BLE reconnect and OTA recovery of the affected v5.3.12 unit have not yet been verified.

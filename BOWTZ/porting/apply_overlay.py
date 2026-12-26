@@ -33,6 +33,13 @@ COPY_MAP = {
     "wzbz_storage.c": "wzbz_storage.c",
     "wzbz_scene_ui.h": "wzbz_scene_ui.h",
     "wzbz_scene_ui.c": "wzbz_scene_ui.c",
+    "bowtz_board.h": "bowtz_board.h",
+    "bowtz_board.c": "bowtz_board.c",
+    "bowtz_gallery_store.h": "bowtz_gallery_store.h",
+    "bowtz_gallery_store.c": "bowtz_gallery_store.c",
+    "inktag_gallery.h": "inktag_gallery.h",
+    "inktag_gallery.c": "inktag_gallery.c",
+    "inktag_gallery_hooks.inc": "inktag_gallery_hooks.inc",
     "bowtz_led_pins.h": "bowtz_led_pins.h",
     "bowtz_rgb_led.h": "bowtz_rgb_led.h",
     "bowtz_rgb_led.c": "bowtz_rgb_led.c",
@@ -78,6 +85,9 @@ OBJECTS = (
     "$(OUT_PATH)/wzbz_legacy_ota.o",
     "$(OUT_PATH)/wzbz_storage.o",
     "$(OUT_PATH)/wzbz_scene_ui.o",
+    "$(OUT_PATH)/bowtz_board.o",
+    "$(OUT_PATH)/bowtz_gallery_store.o",
+    "$(OUT_PATH)/inktag_gallery.o",
     "$(OUT_PATH)/bowtz_rgb_led.o",
     "$(OUT_PATH)/epd_calendar.o",
     "$(OUT_PATH)/reference_ui.o",
@@ -146,7 +156,7 @@ def patch_project_mk(path: Path, dry_run: bool) -> None:
 def patch_app(path: Path, dry_run: bool) -> None:
     text = path.read_text(encoding="utf-8")
     newline = "\n"
-    for header in ('#include "battery.h"', '#include "bowtz_rgb_led.h"', '#include "inktag_telink_ble.h"', '#include "inktag_ota_ui.h"', '#include "wzbz_compat.h"', '#include "wzbz_legacy_ota.h"', '#include "inktag_diag_config.h"', '#include "epd_calendar.h"'):
+    for header in ('#include "battery.h"', '#include "bowtz_board.h"', '#include "bowtz_rgb_led.h"', '#include "inktag_telink_ble.h"', '#include "inktag_ota_ui.h"', '#include "wzbz_compat.h"', '#include "wzbz_legacy_ota.h"', '#include "inktag_diag_config.h"', '#include "epd_calendar.h"'):
         if header not in text:
             anchor = '#include "time.h"'
             if anchor not in text:
@@ -159,6 +169,8 @@ def patch_app(path: Path, dry_run: bool) -> None:
             raise RuntimeError("app.c init_flash() anchor not found")
         text = text.replace(anchor, anchor + newline + led_call, 1)
 
+    if "    bowtz_board_init();" not in text:
+        text = text.replace(led_call, "    bowtz_board_init();" + newline + led_call, 1)
     if "    battery_init();" not in text:
         text = text.replace(led_call, led_call + newline + "    battery_init();", 1)
     if "    bowtz_ota_recovery_init();" not in text:
@@ -338,6 +350,14 @@ def patch_app(path: Path, dry_run: bool) -> None:
     awake = "        bls_pm_setSuspendMask(SUSPEND_DISABLE);"
     if draw_anchor + newline + awake not in text:
         text = text.replace(draw_anchor, draw_anchor + newline + awake, 1)
+    quiesce = "        inktag_telink_gallery_quiesce();\n"
+    if quiesce not in text:
+        anchor = "        (void)bowtz_ota_recovery_transfer_started();"
+        text = text.replace(anchor, quiesce + anchor, 1)
+    gallery_poll = "    if (!wzbz_compat_active() && inktag_telink_gallery_process()) {\n        bls_pm_setSuspendMask(SUSPEND_DISABLE);\n        return;\n    }\n"
+    if gallery_poll not in text:
+        anchor = "    interval_sec = "
+        text = text.replace(anchor, gallery_poll + anchor, 1)
     write_if_changed(path, text, dry_run)
 
 
@@ -1157,7 +1177,7 @@ def main() -> int:
 
     print(("Dry-run validation" if args.dry_run else "InkTag App V2 BOWTZ overlay applied") +
           ". InkTag V2, WZBZ WebUI GATT, WZBZ image/table/settings paths, and both OTA services are integrated; "
-          "slideshow, signed InkTag Recovery, and semantic RGB color mapping remain pending.")
+          "gallery/slideshow require a qualified Flash partition; signed InkTag Recovery is not implemented.")
     return 0
 
 

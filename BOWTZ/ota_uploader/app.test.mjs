@@ -41,10 +41,11 @@ test('page uses receiver feedback; reboot to old image cannot rename or replay E
       reply=new Uint8Array(25);reply[0]=1;
     }
     else if(op===3){
-      reply=new Uint8Array(41);reply.set([1,5,13,0,1,1,2,3,0x12,0x34,0x56]);
-      const view=new DataView(reply.buffer);view.setUint32(11,installed?0x050309:0x050308,true);
+      const board=installed?'tlsr8359_bowtz':'BOWTZ';
+      reply=new Uint8Array(23+board.length+13);reply.set([1,board.length,13,0,1,1,2,3,0x12,0x34,0x56]);
+      const view=new DataView(reply.buffer);view.setUint32(11,installed?0x05030b:0x050308,true);
       view.setUint32(15,installed?.size??64,true);view.setUint32(19,installed?.checksum??13,true);
-      reply.set(new TextEncoder().encode('BOWTZIKT_TL_'+name),23);
+      reply.set(new TextEncoder().encode(board+'IKT_TL_'+name),23);
     }else if(op===0x7a){++renames;name=String.fromCharCode(...payload);reply=payload;}
     else throw Error('unexpected command');
     cmd.value=new DataView(Uint8Array.of(op,id,0,...reply).buffer);cmd.trigger('characteristicvaluechanged');

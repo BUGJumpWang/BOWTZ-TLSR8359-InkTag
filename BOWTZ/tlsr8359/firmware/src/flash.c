@@ -211,11 +211,84 @@ static uint8_t recovery_marker_read(uint8_t data[RECOVERY_MARKER_BYTES])
     return recovery_marker_valid(data);
 }
 
+/* Pin changes append inside the existing settings sector without erasing it.
+ * A normal settings save keeps the newest record and reclaims the entries. */
+#define BOARD_JOURNAL_BASE 0x78200u
+#define BOARD_ENTRY_BYTES 32u
+#define BOARD_ENTRIES 64u
+#define BOARD_MAGIC 0x31475042u /* BPG1 */
+
+static uint16_t board_entry_crc(const uint8_t *entry)
+{
+    return ble_identity_crc16(entry,20u);
+}
+
+static uint8_t board_entry_valid(const uint8_t *entry)
+{
+    uint32_t magic,commit;
+    uint16_t crc;
+    memcpy(&magic,entry,4u);memcpy(&crc,entry+20u,2u);memcpy(&commit,entry+28u,4u);
+    return (uint8_t)(magic==BOARD_MAGIC && commit==0u && entry[4]==1u &&
+                     entry[5]==0u && crc==board_entry_crc(entry));
+}
+
+static uint8_t board_entry_blank(const uint8_t *entry)
+{
+    unsigned i;
+    for (i=0u;i<BOARD_ENTRY_BYTES;i++) if (entry[i]!=0xffu) return 0u;
+    return 1u;
+}
+
+static uint8_t board_journal_scan(uint8_t *latest,unsigned *next)
+{
+    uint8_t entry[BOARD_ENTRY_BYTES];
+    unsigned i=BOARD_ENTRIES;
+    if (next) *next=0u;
+    while (i) {
+        --i;
+        flash_read_page(BOARD_JOURNAL_BASE+i*BOARD_ENTRY_BYTES,BOARD_ENTRY_BYTES,entry);
+        if (board_entry_blank(entry)) continue;
+        if (next && !*next) *next=i+1u;
+        if (board_entry_valid(entry)) {memcpy(latest,entry,BOARD_ENTRY_BYTES);return 1u;}
+    }
+    return 0u;
+}
+
+uint8_t bowtz_board_record_load(uint8_t config[16])
+{
+    uint8_t entry[BOARD_ENTRY_BYTES];
+    if (!config || !board_journal_scan(entry,0)) return 0u;
+    memcpy(config,entry+4u,16u);
+    return 1u;
+}
+
+uint8_t bowtz_board_record_store(const uint8_t config[16])
+{
+    uint8_t entry[BOARD_ENTRY_BYTES],verify[BOARD_ENTRY_BYTES],commit[4]={0};
+    uint32_t magic=BOARD_MAGIC,addr;
+    uint16_t crc;
+    unsigned next;
+    if (!config || config[0]!=1u || config[1]!=0u) return 0u;
+    if (board_journal_scan(verify,&next) && !memcmp(verify+4u,config,16u)) return 1u;
+    if (next>=BOARD_ENTRIES) return 0u;
+    addr=BOARD_JOURNAL_BASE+next*BOARD_ENTRY_BYTES;
+    memset(entry,0xff,sizeof(entry));
+    memcpy(entry,&magic,4u);memcpy(entry+4u,config,16u);
+    crc=board_entry_crc(entry);memcpy(entry+20u,&crc,2u);
+    flash_write_page(addr,22u,entry);
+    flash_read_page(addr,BOARD_ENTRY_BYTES,verify);
+    if (memcmp(verify,entry,sizeof(entry))) return 0u;
+    flash_write_page(addr+28u,4u,commit);
+    flash_read_page(addr,BOARD_ENTRY_BYTES,verify);
+    return (uint8_t)(board_entry_valid(verify) && !memcmp(verify+4u,config,16u));
+}
+
 static void settings_sector_save(const uint8_t *replacement_voltage,
                                  const uint8_t *replacement_recovery,
                                  const uint8_t *replacement_name)
 {
     uint8_t identity[BLE_IDENTITY_RECORD_BYTES],voltage[16],recovery[RECOVERY_MARKER_BYTES],name[BLE_NAME_SUFFIX_BYTES];
+    uint8_t board[BOARD_ENTRY_BYTES],preserve_board=board_journal_scan(board,0);
     uint8_t preserve_identity=ble_identity_read_record(identity);
     uint8_t preserve_voltage=replacement_voltage?1u:voltage_record_read(voltage);
     uint8_t preserve_recovery=replacement_recovery?recovery_marker_valid(replacement_recovery):
@@ -231,6 +304,7 @@ static void settings_sector_save(const uint8_t *replacement_voltage,
     if(preserve_voltage) flash_write_page(VOLTAGE_CHECKPOINT_ADDR,16u,voltage);
     if(preserve_recovery) flash_write_page(RECOVERY_MARKER_ADDR,RECOVERY_MARKER_BYTES,recovery);
     if(preserve_name) flash_write_page(BLE_NAME_SUFFIX_ADDR,BLE_NAME_SUFFIX_BYTES,name);
+    if(preserve_board) flash_write_page(BOARD_JOURNAL_BASE,BOARD_ENTRY_BYTES,board);
 }
 
 void save_settings_to_flash(void)

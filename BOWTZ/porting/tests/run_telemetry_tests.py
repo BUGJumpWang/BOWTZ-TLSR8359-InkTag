@@ -74,6 +74,9 @@ void adc_set_mode(unsigned);
 #include "battery.h"
 #include "inktag_protocol_v2.h"
 static battery_reading_t reading={3000,2450,89,3};
+#define EPD_TEMP_UNKNOWN (-32768)
+static int16_t panel=EPD_TEMP_UNKNOWN;
+static int16_t epd_panel_temperature_c(void) {return panel;}
 const battery_reading_t *battery_get_reading(void) {return &reading;}
 static uint8_t m_display_mode=INKTAG_DISPLAY_MODE_CLOCK,epd_update_state,m_display_completion;
 static int16_t m_timezone_minutes=480;
@@ -86,8 +89,9 @@ static void inktag_reply(uint8_t opcode,uint8_t transaction,uint8_t status,const
 '''+function(adapter,'static void inktag_send_status(')+'''
 int main(void) {
  inktag_send_status(4,7);
- reading.temperature_centi_c=-550;inktag_send_status(4,7);
- reading.valid=0;reading.percent=255;reading.voltage_mv=0;reading.temperature_centi_c=BATTERY_TEMPERATURE_UNKNOWN;inktag_send_status(4,7);
+ panel=-5;reading.temperature_centi_c=-550;inktag_send_status(4,7);
+ panel=0;reading.valid=0;reading.percent=255;reading.voltage_mv=0;reading.temperature_centi_c=BATTERY_TEMPERATURE_UNKNOWN;inktag_send_status(4,7);
+ panel=EPD_TEMP_UNKNOWN;inktag_send_status(4,7);
  reading.valid=BATTERY_READING_VOLTAGE_VALID;reading.percent=89;reading.voltage_mv=3000;inktag_send_status(4,7);
  reading.valid=BATTERY_READING_TEMPERATURE_VALID;reading.percent=255;reading.voltage_mv=0;reading.temperature_centi_c=0;inktag_send_status(4,7);
  return 0;
@@ -95,23 +99,25 @@ int main(void) {
 ''',encoding='utf-8')
     exe=stage/'status.exe';run(base+['-I'+str(PORT),'-I'+str(SRC),status,'-o',exe])
     lines=run([exe],capture_output=True,text=True).stdout.splitlines()
-    expected=[(12,89,25,3000,392),(12,89,-6,3000,-88),(0,255,-127,0,None),(4,89,-127,3000,None),(8,255,0,0,0)]
+    expected=[(12,89,25,3000,392,None),(12,89,-6,3000,-88,-80),(0,255,-127,0,None,0),
+              (0,255,-127,0,None,None),(4,89,-127,3000,None,None),(8,255,0,0,0,None)]
     records=[]
-    for line,(flags,percent,temp,mv,q4) in zip(lines,expected):
+    assert len(lines)==len(expected)
+    for line,(flags,percent,temp,mv,q4,panel_q4) in zip(lines,expected):
         p=bytes.fromhex(line);records.append(p)
         assert len(p)==25 and p[:3]==bytes([1,2,flags]) and p[6]==percent and struct.unpack_from('b',p,7)[0]==temp
         assert struct.unpack_from('<H',p,8)[0]==mv and struct.unpack_from('<h',p,14)[0]==480
-        assert p[16:20]==b'ITT\x01' and p[20]==int(q4 is not None)
-        assert struct.unpack_from('<hh',p,21)==(q4 or 0,0)
+        assert p[16:20]==b'ITT\x01' and p[20]==(int(q4 is not None)|2*int(panel_q4 is not None))
+        assert struct.unpack_from('<hh',p,21)==(q4 or 0,panel_q4 or 0)
     assert len(records)==len(expected)
     oracle=ROOT/'.local/build-deps/inktag_temperature_sources.py'
     if oracle.exists():
         spec=importlib.util.spec_from_file_location('inktag_temp_oracle',oracle);mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        for p,q4 in zip(records,[392,-88,None,None,0]):
+        for p,(*_,q4,panel_q4) in zip(records,expected):
             assert mod.has_temperature_source_record(p)
-            assert mod.parse_temperature_sources(p)==(q4/16 if q4 is not None else None,None)
+            assert mod.parse_temperature_sources(p)==tuple(v/16 if v is not None else None for v in (q4,panel_q4))
         print('Published InkTag CLI temperature-source decoder: all real status replies PASS')
-    print('Actual GET_STATUS encoder: voltage/temperature validity, percentages, negative values, Q4 MCU-only source and unavailable readings PASS')
+    print('Actual GET_STATUS encoder: voltage/temperature validity, percentages, negative values, independent Q4 MCU/panel sources and unavailable readings PASS')
     att=(SRC/'app_att.c').read_text(encoding='utf-8')
     assert '0x2A6E' in att and '0x2A1F' not in att
     gatt=stage/'gatt.c'

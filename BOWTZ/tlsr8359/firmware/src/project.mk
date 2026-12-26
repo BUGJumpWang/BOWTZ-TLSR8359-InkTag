@@ -26,6 +26,9 @@ $(OUT_PATH)/reference_calendar.o \
 $(OUT_PATH)/battery.o \
 $(OUT_PATH)/wzbz_storage.o \
 $(OUT_PATH)/wzbz_scene_ui.o \
+$(OUT_PATH)/bowtz_board.o \
+$(OUT_PATH)/bowtz_gallery_store.o \
+$(OUT_PATH)/inktag_gallery.o \
 $(OUT_PATH)/main.o
 
 # Each subdirectory must supply rules for building sources it contributes

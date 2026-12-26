@@ -29,13 +29,14 @@ static void check_name(const char *expected){
 #define IDENTITY_ADDR 0x78120u
 #define VOLTAGE_ADDR 0x78140u
 #define NAME_ADDR 0x78160u
-static uint8_t flash_bytes[FLASH_BYTES],drop_voltage_write;
+static uint8_t flash_bytes[FLASH_BYTES],drop_voltage_write,drop_board_commit;
+static unsigned erase_count;
 void flash_read_page(unsigned long addr,unsigned long len,unsigned char *out)
 {assert(addr+len<=FLASH_BYTES);memcpy(out,flash_bytes+addr,len);}
 void flash_write_page(unsigned long addr,unsigned long len,unsigned char *in)
-{unsigned long i;assert(addr+len<=FLASH_BYTES);if(addr==VOLTAGE_ADDR && drop_voltage_write)return;for(i=0;i<len;++i)flash_bytes[addr+i]&=in[i];}
+{unsigned long i;assert(addr+len<=FLASH_BYTES);if(addr==VOLTAGE_ADDR && drop_voltage_write)return;if(drop_board_commit && addr>=0x78200u && addr<0x78a00u && (addr&31u)==28u)return;for(i=0;i<len;++i)flash_bytes[addr+i]&=in[i];}
 void flash_erase_sector(unsigned long addr)
-{unsigned long start=addr&~4095ul;assert(start+4096u<=FLASH_BYTES);memset(flash_bytes+start,0xff,4096u);}
+{unsigned long start=addr&~4095ul;assert(start+4096u<=FLASH_BYTES);++erase_count;memset(flash_bytes+start,0xff,4096u);}
 
 int main(int argc,char **argv)
 {
@@ -44,6 +45,8 @@ int main(int argc,char **argv)
     uint8_t loaded[6],suffix[6],saved[sizeof(settings_struct)];
     uint32_t saved_time,saved_count,voltage_time;uint16_t voltage_mv;
     unsigned long sector;
+    uint8_t pins[16]={1},prev[16],loaded_pins[16];
+    unsigned before_erase,i;
     memset(flash_bytes,0xff,sizeof(flash_bytes));
     init_flash();
     assert(!bowtz_ble_identity_load(loaded));
@@ -121,6 +124,24 @@ int main(int argc,char **argv)
     assert(!bowtz_ble_identity_store((const uint8_t[]){0,0,0,0x38,0xc1,0xa4}));
     assert(!bowtz_ble_identity_store((const uint8_t[]){0xff,0xff,0xff,0x38,0xc1,0xa4}));
     assert(NAME_ADDR==0x78160u);
+    assert(!bowtz_board_record_load(loaded_pins));
+    before_erase=erase_count;
+    pins[11]=27u;assert(bowtz_board_record_store(pins));
+    assert(bowtz_board_record_load(loaded_pins) && !memcmp(loaded_pins,pins,sizeof(pins)));
+    memcpy(prev,pins,sizeof(pins));pins[11]=28u;
+    drop_board_commit=1u;assert(!bowtz_board_record_store(pins));drop_board_commit=0u;
+    assert(bowtz_board_record_load(loaded_pins) && !memcmp(loaded_pins,prev,sizeof(pins)));
+    for (i=2u;i<64u;i++) {pins[11]=(uint8_t)i;assert(bowtz_board_record_store(pins));}
+    assert(bowtz_board_record_store(pins));
+    prev[11]=64u;assert(!bowtz_board_record_store(prev));
+    assert(erase_count==before_erase);
+    save_settings_to_flash();init_flash();
+    assert(bowtz_board_record_load(loaded_pins) && !memcmp(loaded_pins,pins,sizeof(pins)));
+    assert(bowtz_board_record_store(prev));
+    assert(bowtz_ble_identity_load(loaded) && !memcmp(second,loaded,6));
+    assert(bowtz_ota_recovery_marker_load());
+    assert(bowtz_voltage_checkpoint_load(&voltage_time,&voltage_mv) && voltage_mv==3210u);
+    puts("Board pin journal: append/readback, torn commit, full journal, settings compaction, identity isolation: PASS");
     puts("BLE identity/recovery/name persistence: cold boot, OTA-bank erase isolation, settings-sector preservation, torn-record recovery, MAC and suffix validation: PASS");
     return 0;
 }

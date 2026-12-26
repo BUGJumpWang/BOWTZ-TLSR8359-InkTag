@@ -12,6 +12,7 @@
 #define BOWTZ_CONN_MAX 24u
 #define BOWTZ_CONN_TIMEOUT 400u
 #define BLE_SUCCESS 0u
+#define blc_att_getEffectiveMtuSize(handle) 250u
 #define EPD_BLE_CMD_OUT_DP_H 30u
 #define SUSPEND_DISABLE 0u
 #define SUSPEND_ADV 1u
@@ -20,6 +21,7 @@
 #define DEEPSLEEP_RETENTION_CONN 8u
 #define AS_GPIO 1u
 #define PM_PIN_PULLUP_1M 1u
+#define PM_PIN_PULLDOWN_100K 2u
 #define RF_POWER_P3p01dBm 0u
 enum { GPIO_PA1, GPIO_PB1, GPIO_PB4, GPIO_PC4, GPIO_PC5, GPIO_PC6, PIN_COUNT };
 typedef struct { uint16_t l2capLen; uint8_t value, tail[246]; } rf_packet_att_write_t;

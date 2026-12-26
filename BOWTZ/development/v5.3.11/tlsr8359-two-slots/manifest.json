@@ -1,0 +1,182 @@
+{
+  "firmware": "BOWTZ InkTag 5.3.11",
+  "timekeeping": {
+    "clock_time_hz": 16000000,
+    "factory_trim_ticks_per_second": 0,
+    "set_time_resets_tick_phase": true,
+    "handler_catches_up_elapsed_whole_seconds": true
+  },
+  "target": "TLSR8359 / HINK-E042A31-A1 / 400x300 BWR",
+  "built_at": "2026-12-26T17:45:10.010949+08:00",
+  "channel": "development",
+  "hardware_tested": false,
+  "validation_scope": "v5.3.11 baseline reproduced byte-for-byte with original board ID; this variant only changes the native device-info board ID and its buffer.",
+  "inktag_board_id": "tlsr8359_bowtz",
+  "baseline_sha256": "841fb040a3237cbb92799d64d3fb8e051108f539f82f0523708cc8ed3081129d",
+  "recommended": "BOWTZ_InkTag_v5.3.11.bin",
+  "telemetry_display": {
+    "voltage_pages": [
+      "clock",
+      "calendar",
+      "device_info",
+      "ota"
+    ],
+    "temperature_pages": [
+      "clock",
+      "ota"
+    ],
+    "source_label": "SSD1683-compatible panel sensor for UI; BLE ITT v1 reports MCU and last panel sample separately",
+    "temperature_unit_display_c": 1,
+    "voltage_unit_display_v": 0.01,
+    "panel_sampling": {
+      "range_c": [
+        -25,
+        50
+      ],
+      "unavailable": "--℃",
+      "busy_wait_limit_ms": 32,
+      "trigger": "existing clock and OTA frames only",
+      "verified_in_predecessor": "5.3.10"
+    },
+    "voltage_checkpoint": {
+      "pages": [
+        "clock",
+        "calendar",
+        "device_info"
+      ],
+      "interval_seconds": 604800,
+      "latest_valid_adc_reading": true,
+      "compare_rounded_display_mv": 10,
+      "changed_value_refresh": "one full refresh of the current native page",
+      "unchanged_value_refresh": false,
+      "timestamp_and_value_persisted": true
+    },
+    "native_device_info_display_mode": 0,
+    "static_uploaded_pages_overlaid": false
+  },
+  "clock_digit_style": {
+    "type": "local seven-segment reconstruction from measured reference metrics",
+    "height_px": 120,
+    "standard_width_px": 70,
+    "one_width_px": 14,
+    "colon_width_px": 13,
+    "digit_cell_step_px": 86,
+    "top_y": 83,
+    "embedded_reference_glyph_bitmaps": false
+  },
+  "clock_partial": {
+    "experimental": false,
+    "bw_write_extent": [
+      0,
+      0,
+      400,
+      296
+    ],
+    "red_write_extent": [
+      0,
+      0,
+      400,
+      300
+    ],
+    "ram_command": "Clock page has an all-white 0x26 plane; each C7 update preloads raw 0xff across the full red RAM, then writes the current 0x24 B/W frame",
+    "lut_data_bytes": 227,
+    "activation": "0x21 80 00, 0x22 C7, 0x20 (WZBZ v1.1 clock profile)",
+    "full_refresh_interval_hours": 24,
+    "full_refresh_on_unix_day_change": false,
+    "partial_clock_refreshes_per_day": "unlimited",
+    "partial_clock_red_safe_full_fallback": false,
+    "busy_start_check_ms": 0,
+    "sample_busy_immediately_after_activation": false,
+    "minimum_busy_ms": 0,
+    "busy_timeout_ms": 0,
+    "fixed_settle_ms": 200,
+    "latch_full_fallback_until_reboot": false,
+    "busy_fault_fallback": "disabled for C7 clock refresh; use WZBZ-style fixed settle and finish sequence",
+    "clock_page_red_content": "none; OTA progress is black-and-white, calendar and device info retain their separate three-colour rendering",
+    "red_sentinel_polarity_on_hardware_verified": false
+  },
+  "offline_native_refresh": {
+    "clock_calendar_continue_after_ble_disconnect": true,
+    "deep_retention_spi_gpio_restore_before_command": true,
+    "restore_scope": "CS/RESET output direction and high idle level before the next EPD command",
+    "static_direct_image_and_clear_hold": true,
+    "host_gpio_loss_regression": true,
+    "physical_hink_verified": false
+  },
+  "ble_first_hello": {
+    "stale_disconnect_rx_race_reset_on_connect": true,
+    "dedicated_pending_transaction": true,
+    "notify_retry_interval_ms": 20,
+    "notify_expiry_ms": 3000,
+    "conn_param_update_after_successful_notify_enqueue": true,
+    "initial_no_suspend_ms": 2000,
+    "conn_param_update_cooldown_ms": 1000
+  },
+  "wzbz_webui_prototype_enabled": false,
+  "board_pin_config": {
+    "screen_wiring": "qualified profile only",
+    "rgb": "persistent LED sink allowlist, active-low; restores factory defaults",
+    "verified_on_hardware": false
+  },
+  "gallery": {
+    "enabled_for_board_test": true,
+    "hardware_verified": false,
+    "expected_jedec": null,
+    "candidate_range": [
+      196608,
+      262144
+    ],
+    "slot_bytes": 32768,
+    "maximum_slots": 2,
+    "admission": "allowlisted JEDEC and both original slots blank or owned; WZBZ region untouched",
+    "slideshow": "survives BLE disconnect; not persisted across cold boot"
+  },
+  "native_ota_cap_bytes": 196608,
+  "native_ota_display": {
+    "font": "Noto Sans SC Bold 22 px",
+    "progress": "additive five-segment monochrome"
+  },
+  "ble_name_suffix_override": {
+    "format": "IKT_TL_ plus six uppercase hexadecimal ASCII characters",
+    "firmware_bin_marker": "BNM2------; explicit six hex digits override older settings",
+    "online_override_binding": "running image CRC32",
+    "persisted_settings_address": "0x78160",
+    "storage_crc16": true,
+    "default_suffix": "valid saved ID or last three public MAC bytes"
+  },
+  "recovery_ota": {
+    "enabled_in_normal_firmware": true,
+    "recovery_name_suffix": "_OTA",
+    "client_action": "InkTag V2 SYSTEM_ACTION OTA_RECOVERY",
+    "client_flow": "BOWTZ OTA page submits the same complete release BIN using the legacy OTA service",
+    "dedicated_ota_firmware": false,
+    "writer": "Telink Legacy BLE OTA dual-bank with staged BIN CRC32 before END",
+    "max_full_bin_bytes": 196608,
+    "image_crc32_included": true,
+    "progress_total_from_telink_header_plus_crc32": true,
+    "recovery_marker_flash_address": "0x78150",
+    "publisher_signature_verification": false,
+    "webui_ota_zip_generated": false,
+    "running_image_crc32_readback": true,
+    "ota_status_readback": "BZO3: MTU-aware grouped transfers, one outstanding group, correlated receipts, 180s inactivity timeout",
+    "webui_recovery_gatt_implemented": false,
+    "webui_ota_hardware_verified": false,
+    "webui_source_in_checkout": false,
+    "browser_reconnect_verified": false,
+    "physical_handoff_verified": false
+  },
+  "variants": [
+    {
+      "file": "BOWTZ_InkTag_v5.3.11.bin",
+      "variant": "tlsr8359-two-slots",
+      "partial_refresh": true,
+      "bytes": 122616,
+      "header_bytes": 122612,
+      "sha256": "0f7d63113a5eaf2e3f452207174d0eac9596cd81338072cb1f0c8a07e1872c70",
+      "crc32": "B55192E0",
+      "elf_size": "text\t   data\t    bss\t    dec\t    hex\tfilename\n 101356\t   5408\t  17605\t 124369\t  1e5d1\tBOWTZ_ESL.elf",
+      "startup_header_valid": true,
+      "crc_valid": true
+    }
+  ]
+}

@@ -27,6 +27,16 @@ static void check_voltage_only_header(uint32_t t)
     memset(epd_buffer,0,EPD_PLANE_SIZE);
     ref_ui_device_info_frame(0u,&sample,demo_mac,demo_fw_version);
     for (y=6u;y<22u;++y) assert(!memcmp(epd_buffer+y*50u+28u,black+y*50u+28u,17u));
+    memset(epd_buffer,0,EPD_PLANE_SIZE);
+    ref_ui_clock_frame(0u,t,&sample);
+    memcpy(black,epd_buffer,EPD_PLANE_SIZE);
+    sample.valid=BATTERY_READING_VOLTAGE_VALID|REF_UI_PANEL_TEMPERATURE_VALID;
+    sample.temperature_centi_c=-2500;
+    memset(epd_buffer,0,EPD_PLANE_SIZE);
+    ref_ui_clock_frame(0u,t,&sample);
+    assert(memcmp(black,epd_buffer,EPD_PLANE_SIZE));
+    for (y=0;y<EPD_PLANE_SIZE;y++) if (black[y]!=epd_buffer[y])
+        assert(y/50u>=9u && y/50u<21u && y%50u>=35u && y%50u<=40u);
 }
 
 static void dump(const char *prefix,const char *suffix,const uint8_t *data)
@@ -76,10 +86,12 @@ int main(int argc,char **argv)
     ref_date_t d;uint32_t days,t;uint16_t remaining;const char *term;char text[32];
     unsigned y,m,day;uint16_t i;uint8_t plane,clock;
     battery_reading_t reading={3000,2450,89,3};
-    ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"24.5℃ 3.00V")==0);
-    reading.temperature_centi_c=-550;ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"-5.5℃ 3.00V")==0);
+    ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"--℃ 3.00V")==0);
+    reading.valid=BATTERY_READING_VOLTAGE_VALID|REF_UI_PANEL_TEMPERATURE_VALID;
+    reading.temperature_centi_c=2500;ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"25℃ 3.00V")==0);
+    reading.temperature_centi_c=-500;ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"-5℃ 3.00V")==0);
     assert(ref_ui_text_width(text,12u)<400);
-    reading.temperature_centi_c=0;ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"0.0℃ 3.00V")==0);
+    reading.temperature_centi_c=0;ref_ui_telemetry_text(&reading,text);assert(strcmp(text,"0℃ 3.00V")==0);
     ref_ui_telemetry_text(0,text);assert(strcmp(text,"--℃ --V")==0);
     assert(ref_ui_text_width("INKTAG",16u)>ref_ui_text_width("INKTAG",12u));
     assert(ref_ui_text_width("[IKT-TL-123456]",12u)<110);
@@ -96,7 +108,7 @@ int main(int argc,char **argv)
     assert(epd_buffer[283u*EPD_LINE_BYTES+11u/8u]&(uint8_t)(0x80u>>(11u&7u)));
     assert(epd_buffer[283u*EPD_LINE_BYTES+28u/8u]&(uint8_t)(0x80u>>(28u&7u)));
     assert(epd_buffer[289u*EPD_LINE_BYTES+52u/8u]&(uint8_t)(0x80u>>(52u&7u)));
-    reading.temperature_centi_c=2450;
+    reading.temperature_centi_c=2500;
     if (argc>=9) {reading.temperature_centi_c=(int16_t)atoi(argv[7]);reading.voltage_mv=(uint16_t)atoi(argv[8]);}
     if (argc==2 && strcmp(argv[1],"--dates")==0) {
         while (scanf("%u %u %u",&y,&m,&day)==3) {

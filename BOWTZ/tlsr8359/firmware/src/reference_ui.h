@@ -6,6 +6,7 @@
 #ifndef BOWTZ_CLOCK_PARTIAL_REFRESH
 #define BOWTZ_CLOCK_PARTIAL_REFRESH 0
 #endif
+#define REF_UI_PANEL_TEMPERATURE_VALID 0x04u
 #define REF_CLOCK_X 16u
 #define REF_CLOCK_Y 83u
 #define REF_CLOCK_W 368u
@@ -36,9 +37,6 @@ void ref_ui_device_info_frame(uint8_t plane,const battery_reading_t *reading,
 void ref_ui_ota_frame(uint8_t plane,uint8_t percent,uint32_t received_bytes,
                       uint32_t total_bytes,uint8_t total_known,uint8_t failed,
                       const battery_reading_t *reading);
-void ref_ui_ota_frame_text(uint8_t plane,uint8_t percent,uint32_t received_bytes,
-                           uint32_t total_bytes,uint8_t total_known,const char *message,
-                           const battery_reading_t *reading);
 void ref_ui_ota_frame_text(uint8_t plane,uint8_t percent,uint32_t received_bytes,
                            uint32_t total_bytes,uint8_t total_known,const char *message,
                            const battery_reading_t *reading);

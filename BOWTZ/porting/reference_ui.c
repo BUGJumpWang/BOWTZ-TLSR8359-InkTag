@@ -111,13 +111,17 @@ static void ref_ui_voltage_status(const battery_reading_t *reading)
     battery(0u,reading);
 }
 
+static void ref_ui_panel_text(const battery_reading_t *reading,char *text)
+{
+    if (reading && (reading->valid & REF_UI_PANEL_TEMPERATURE_VALID))
+        sprintf(text,"%d℃",(int)(reading->temperature_centi_c/100));
+    else sprintf(text,"--℃");
+}
+
 void ref_ui_telemetry_text(const battery_reading_t *reading,char *text)
 {
-    char temp[16],voltage[16];int16_t tenths;
-    if (reading && (reading->valid & BATTERY_READING_TEMPERATURE_VALID)) {
-        tenths=(int16_t)((reading->temperature_centi_c>=0?reading->temperature_centi_c+5:reading->temperature_centi_c-5)/10);
-        sprintf(temp,"%s%u.%u℃",tenths<0?"-":"",(unsigned)((tenths<0?-tenths:tenths)/10),(unsigned)((tenths<0?-tenths:tenths)%10));
-    } else sprintf(temp,"--℃");
+    char temp[16],voltage[16];
+    ref_ui_panel_text(reading,temp);
     ref_ui_voltage_text(reading,voltage);
     sprintf(text,"%s %s",temp,voltage);
 }
@@ -222,6 +226,8 @@ void ref_ui_clock_frame(uint8_t plane,uint32_t unix_time,const battery_reading_t
     if (date.lunar_valid) {char piece[7];uint8_t i;
         for(i=0u;i<4u;++i){piece[0]=s[i*3u];piece[1]=s[i*3u+1u];piece[2]=s[i*3u+2u];piece[3]=0;ref_ui_text(piece,57+i*13,27,12u,1u);}}
     ref_lunar_text(&date,s);ref_ui_text(s,117,27,12u,1u);
+    ref_ui_panel_text(reading,s);
+    ref_ui_text(s,(int16_t)(321-ref_ui_text_width(s,12u)),9,12u,1u);
     ref_ui_voltage_status(reading);
     term=ref_next_term(days,&remaining);
     if(term){sprintf(s,"%u天",(unsigned)remaining);width=ref_ui_text_width("距",12u)+ref_ui_text_width(term,16u)+ref_ui_text_width(s,12u)+6;

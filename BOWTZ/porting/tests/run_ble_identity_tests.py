@@ -31,7 +31,7 @@ void flash_erase_sector(unsigned long);
     cmd=[GCC,'-std=c99','-O2','-Wall','-Wextra','-Werror','-I'+str(stage),str(stage/'flash.c'),str(PORT/'tests/test_ble_identity_persistence.c'),'-o',str(exe)]
     subprocess.run(cmd,check=True,env=env)
     marker = 'BNM2A1B2C3'
-    binary=ROOT/'BOWTZ/release/v5.3.9/BOWTZ_InkTag_v5.3.9.bin'
+    binary=ROOT/'BOWTZ/release/v5.3.10/BOWTZ_InkTag_v5.3.10.bin'
     if binary.exists() and shutil.which('node'):
         script="""import {readFileSync} from 'node:fs';import {pathToFileURL} from 'node:url';
 const [mod,file]=process.argv.slice(1);

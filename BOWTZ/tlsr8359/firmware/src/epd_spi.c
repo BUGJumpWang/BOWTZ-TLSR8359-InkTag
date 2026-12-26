@@ -5,6 +5,14 @@
 #include "epd_spi.h"
 #include "drivers.h"
 #include "stack/ble/ble.h"
+#include "bowtz_board.h"
+
+/* Native IO readback describes these immutable, traced GPIOs. Keep direct
+ * register writes in the SPI hot path and after retention recovery. */
+#define ASSERT_PANEL_PIN(role, number, sdk, legacy) \
+    typedef char bowtz_epd_##role##_matches_board[(legacy == sdk) ? 1 : -1];
+BOWTZ_BOARD_PANEL_PINS(ASSERT_PANEL_PIN)
+#undef ASSERT_PANEL_PIN
 
 _attribute_ram_code_ void EPD_init(void)
 {

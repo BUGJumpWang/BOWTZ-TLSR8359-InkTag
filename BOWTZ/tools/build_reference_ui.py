@@ -5,8 +5,12 @@ import argparse,datetime as dt,hashlib,json,os,shutil,struct,subprocess,sys
 from check_telink_ota_bin import validate
 BOWTZ=Path(__file__).resolve().parents[1]
 FW=BOWTZ/'tlsr8359/firmware'
-VERSION='5.3.9'
+VERSION='5.3.10'
 RELEASE=BOWTZ/('release/v'+VERSION)
+BASELINE=BOWTZ/'development/v5.3.11/gallery-board-test/BOWTZ_InkTag_v5.3.11.bin'
+BASELINE_SHA256='841fb040a3237cbb92799d64d3fb8e051108f539f82f0523708cc8ed3081129d'
+RELEASE_SHA256='b8b5565fb1b4a36491179a5ed3ddf442bb4ce7d59c6086e7558a1aa6f9c7de24'
+VERSION_BYTE_OFFSETS=(0x9834,0xab7c,0xd01c,0x181bf)
 
 def main():
     p=argparse.ArgumentParser()
@@ -19,7 +23,7 @@ def main():
     defines = (FW/'src/main.h').read_text(encoding='utf-8').splitlines()
     version = '.'.join(next(line.split()[2] for line in defines if line.startswith('#define FW_VERSION_'+part+' ')) for part in ('MAJOR','MINOR','PATCH'))
     if version != VERSION: raise SystemExit('Firmware and release version mismatch: '+version+' / '+VERSION)
-    RELEASE.mkdir(parents=True,exist_ok=True)
+    release=RELEASE
     env=os.environ.copy()
     env['PATH']=str(Path(sys.executable).parent)+os.pathsep+str(FW/'tc32_windows/bin')+os.pathsep+env['PATH']
     for name in ['C_INCLUDE_PATH','CPATH']:
@@ -32,8 +36,10 @@ def main():
         command=[str(FW/'makeit.exe'),'all','-B','-j'+str(args.jobs),'SHELL=cmd.exe',
                  'BOWTZ_CLOCK_PARTIAL_REFRESH='+str(partial),
                  'BOWTZ_CLOCK_PARTIAL_RED_SAFE_FULL=0',
-                 'BOWTZ_ENABLE_WZBZ_WEBUI=0']
-        log=Path(__file__).resolve().parents[2]/'.local'/'build-logs'/(stem+'_build.log')
+                 'BOWTZ_ENABLE_WZBZ_WEBUI=0',
+                 'BOWTZ_GALLERY_STORE_ENABLE=1',
+                 'BOWTZ_GALLERY_EXPECTED_JEDEC=0']
+        log=Path(__file__).resolve().parents[2]/'.local'/'build-logs'/(stem+'_stable_build.log')
         log.parent.mkdir(parents=True,exist_ok=True)
         print('Building',label,flush=True)
         with log.open('w',encoding='utf-8') as f:
@@ -41,9 +47,20 @@ def main():
         if proc.returncode:
             print(log.read_text(encoding='utf-8')[-10000:]);raise SystemExit(proc.returncode)
         total,declared=validate(FW/'BOWTZ_ESL.bin')
-        binary=RELEASE/(stem+'.bin');shutil.copy2(FW/'BOWTZ_ESL.bin',binary)
-        data=binary.read_bytes()
+        data=(FW/'BOWTZ_ESL.bin').read_bytes()
+        if hashlib.sha256(data).hexdigest()!=RELEASE_SHA256:
+            raise SystemExit('Build differs from the pinned v5.3.10 release image')
+        if BASELINE.is_file():
+            baseline=BASELINE.read_bytes()
+            if hashlib.sha256(baseline).hexdigest()!=BASELINE_SHA256 or len(data)!=len(baseline):
+                raise SystemExit('Unexpected original v5.3.11 baseline SHA-256 or size')
+            changes=tuple((i,old,new) for i,(old,new) in enumerate(zip(baseline[:-4],data[:-4])) if old!=new)
+            if changes!=tuple((i,11,10) for i in VERSION_BYTE_OFFSETS):
+                raise SystemExit(f'Unexpected differences from v5.3.11: {changes[:16]}')
+            print('Version byte offsets:', ', '.join(hex(i) for i,_,_ in changes),flush=True)
         if data.count(b'BNM2------')!=1: raise SystemExit('Missing or duplicate BLE name marker')
+        release.mkdir(parents=True,exist_ok=True)
+        binary=release/(stem+'.bin');shutil.copy2(FW/'BOWTZ_ESL.bin',binary)
         size=subprocess.run([str(FW/'tc32_windows/bin/tc32-elf-size.exe'),str(FW/'out/BOWTZ_ESL.elf')],env=env,capture_output=True,text=True,check=True).stdout.strip().replace(str(FW/'out/BOWTZ_ESL.elf'),'BOWTZ_ESL.elf')
         entry={'file':binary.name,'variant':label,'partial_refresh':bool(partial),'bytes':total,'header_bytes':declared,'sha256':hashlib.sha256(data).hexdigest(),'crc32':'%08X'%struct.unpack('>I',data[-4:])[0],'elf_size':size,'startup_header_valid':True,'crc_valid':True}
         results.append(entry);print(json.dumps(entry,ensure_ascii=False,indent=2),flush=True)
@@ -54,13 +71,18 @@ def main():
         'built_at': dt.datetime.now().astimezone().isoformat(),
         'channel': 'stable',
         'hardware_tested': False,
-        'validation_scope': 'HINK hardware confirmed on the equivalent pre-release build; release BIN verified by build and host tests.',
+        'validation_scope': 'Renumbered original v5.3.11. Only application version constants and the image CRC32 differ; no physical reflash of this release BIN.',
+        'inktag_board_id': 'BOWTZ',
+        'baseline_sha256': BASELINE_SHA256,
+        'renumbered_version_byte_offsets': list(VERSION_BYTE_OFFSETS),
         'recommended': 'BOWTZ_InkTag_v' + VERSION + '.bin',
         'telemetry_display': {
             'voltage_pages': ['clock', 'calendar', 'device_info', 'ota'],
-            'temperature_pages': ['ota'],
-            'source_label': 'SoC internal temperature sensor; not ambient or panel temperature',
-            'temperature_unit_display_c': 0.1, 'voltage_unit_display_v': 0.01,
+            'temperature_pages': ['clock', 'ota'],
+            'source_label': 'SSD1683-compatible panel sensor for UI; BLE ITT v1 reports MCU and last panel sample separately',
+            'temperature_unit_display_c': 1, 'voltage_unit_display_v': 0.01,
+            'panel_sampling': {'range_c': [-25, 50], 'unavailable': '--℃', 'busy_wait_limit_ms': 32,
+                               'trigger': 'existing clock and OTA frames only', 'verified_in_predecessor': 'development/v5.3.10'},
             'voltage_checkpoint': {
                 'pages': ['clock', 'calendar', 'device_info'],
                 'interval_seconds': 7 * 24 * 60 * 60,
@@ -100,16 +122,22 @@ def main():
             'restore_scope': 'CS/RESET output direction and high idle level before the next EPD command',
             'static_direct_image_and_clear_hold': True,
             'host_gpio_loss_regression': True,
-            'physical_hink_verified': True,
+            'physical_hink_verified': False,
         },
         'ble_first_hello': {
             'stale_disconnect_rx_race_reset_on_connect': True,
             'dedicated_pending_transaction': True,
             'notify_retry_interval_ms': 20, 'notify_expiry_ms': 3000,
             'conn_param_update_after_successful_notify_enqueue': True,
-            'initial_no_suspend_ms': 2000, 'conn_param_update_cooldown_ms': 1000,
+            'initial_no_suspend_ms': 32000, 'conn_param_update_cooldown_ms': 16000,
         },
         'wzbz_webui_prototype_enabled': False,
+        'board_pin_config': {'screen_wiring': 'qualified profile only', 'rgb': 'persistent LED sink allowlist, active-low; restores factory defaults', 'verified_on_hardware': False},
+        'gallery': {'enabled': True, 'hardware_verified': False,
+                    'expected_jedec': None,
+                    'candidate_range': [0x30000, 0x40000], 'slot_bytes': 32768, 'maximum_slots': 2,
+                    'admission': 'allowlisted JEDEC and both original slots blank or owned; WZBZ region untouched',
+                    'slideshow': 'survives BLE disconnect; not persisted across cold boot'},
         'native_ota_cap_bytes': 192 * 1024,
         'native_ota_display': {'font': 'Noto Sans SC Bold 22 px', 'progress': 'additive five-segment monochrome'},
         'ble_name_suffix_override': {
@@ -138,14 +166,14 @@ def main():
             'webui_recovery_gatt_implemented': False,
             'webui_ota_hardware_verified': False,
             'webui_source_in_checkout': False,
-            'browser_reconnect_verified': True,
+            'browser_reconnect_verified': False,
             'physical_handoff_verified': False,
         },
         'variants': results,
     }
-    (RELEASE/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    (release/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     sums=''.join(x['sha256']+'  '+x['file']+'\n' for x in results)
-    (RELEASE/'SHA256SUMS.txt').write_bytes(sums.encode('ascii'))
-    print('Checked firmware written to',RELEASE)
+    (release/'SHA256SUMS.txt').write_bytes(sums.encode('ascii'))
+    print('Checked firmware written to',release)
     return 0
 if __name__=='__main__':raise SystemExit(main())
